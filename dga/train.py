@@ -19,13 +19,17 @@ from sklearn.feature_extraction import DictVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
-from scorer import Model, features, label
+from scorer import SUFFIXES, Model, features, label
 
 THRESHOLD = 0.9
 PER_FAMILY = 2000  # aby několik velkých rodin nepřevážilo ostatní
 MIN_FAMILY = 20
 # Záchyty ZLoaderu slouží k ověření detekce, jeho domény proto nesmí do tréninku.
 HELD_OUT = {"zloader"}
+# Zvláštní případy pro kontrolu shody s Javou
+EDGE_CASES = ["", "wpad", "wpad.", "com", "192.168.1.1", "1.0.168.192.in-addr.arpa", "WWW.Google.COM.",
+              "a.b.co.uk", "co.uk", "x.city.kawasaki.jp", "a.b.kawasaki.jp", "kawasaki.jp", "hao123,com",
+              "dcky6u1m8u6el.cloudfront.net", "xn--e1afmkfd.xn--p1ai", "_ldap._tcp.dc.example.org", "a..com"]
 DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 
 
@@ -137,6 +141,12 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     data = {"threshold": THRESHOLD, "intercept": exported.intercept, "weights": weights}
     (args.out / "model.json").write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
+    # Pro Javu: seznam koncovek a domény, na kterých se při sestavení ověří stejné skóre.
+    (args.out / "suffixes.txt").write_text("\n".join(SUFFIXES) + "\n", encoding="utf-8")
+    checks = [f"{n}.{rng.choice(SUFFIXES).lstrip('*!.')}" for f in tests for n in tests[f][:5]]
+    checks += [f"www.{n}.{rng.choice(SUFFIXES).lstrip('*!.')}" for n in benign_test[:250]] + EDGE_CASES
+    (args.out / "examples.csv").write_text(
+        "".join(f"{d}\t{exported.score(d)!r}\n" for d in checks), encoding="utf-8")
     (args.out / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Falešné poplachy na běžných doménách: {metrics['false_positive_rate']:.2%}")
     for key, text in (("known_families", "Známé rodiny"), ("unseen_families", "Neznámé rodiny")):

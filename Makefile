@@ -17,11 +17,12 @@ DGA_REPO    := data/dga/dga-$(DGA_COMMIT).tar.gz
 # Přehrávání: make replay SPEED=0 ARGS="--late-share 0.05 --late-by 60"
 SPEED      ?= 100
 ARGS       ?=
+PATTERN    ?= dns_tls
 SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum -a 256)
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek up down events reset replay model
+.PHONY: help data pcap zeek up down sql cep events reset replay model
 
 # $(call zeek,složka logů,cesta k záchytu)
 define zeek
@@ -78,6 +79,8 @@ help:
 	@echo "make zeek   vygeneruje logy do data/zeek/ (chybějící záchyty stáhne)"
 	@echo "make up     spustí Kafku a Flink"
 	@echo "make down   zastaví je"
+	@echo "make sql    otevře SQL klienta s připravenými tabulkami"
+	@echo "make cep    spustí vzor ve FlinkCEP (PATTERN=dns_tls nebo dns_conn)"
 	@echo "make events sloučí logy do $(EVENTS)"
 	@echo "make replay přehraje události do Kafky (SPEED=100, ARGS=...)"
 	@echo "make reset  vyprázdní topicy před dalším přehráním"
@@ -92,9 +95,15 @@ up:
 down:
 	$(COMPOSE) down
 
+sql:
+	$(COMPOSE) exec jobmanager ./bin/sql-client.sh -i /opt/flink-sql/00_tables.sql
+cep:
+	$(COMPOSE) exec jobmanager ./bin/flink run -d -c cz.pdi.DnsCepJob /opt/flink/lib/pdi.jar \
+	  /opt/flink-sql/00_tables.sql $(PATTERN)
+
 events: $(EVENTS)
 $(EVENTS): $(LOGS) replayer/replay.py
-	$(REPLAYER) --user "$$(id -u):$$(id -g)" replayer prepare $(CAPTURES)
+	$(REPLAYER) --no-deps --user "$$(id -u):$$(id -g)" replayer prepare $(CAPTURES) --synthetic
 
 reset:
 	$(REPLAYER) replayer reset

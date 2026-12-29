@@ -9,9 +9,9 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 - [x] Stažení dat a generování Zeek logů (`make data`)
 - [ ] Druhý běžný záchyt
 - [x] Replayer do Kafky
-- [ ] DGA klasifikátor (`make model`)
-- [ ] Skórování DNS dotazů ve Flinku
-- [ ] DNS→TLS ve FlinkCEP (Java)
+- [x] DGA klasifikátor (`make model`)
+- [ ] Skórování DNS dotazů ve Flinku (napsané, zbývá ověřit v Dockeru)
+- [ ] DNS→TLS ve FlinkCEP (napsané, zbývá ověřit v Dockeru)
 - [ ] Referenční dávka ve Sparku a porovnání
 - [ ] Experimenty a grafy
 
@@ -28,14 +28,24 @@ make replay   # přehraje logy do Kafky, 100× zrychleně (asi 12 minut)
 
 Flink UI běží na <http://localhost:8081>, Kafka je z hostitele dostupná na `localhost:9094`.
 
-Interaktivní SQL klient s připravenými tabulkami:
+## Vzory
 
-```sh
-docker compose -f deploy/docker-compose.yml exec jobmanager \
-  ./bin/sql-client.sh -i /opt/flink-sql/00_tables.sql
-```
+`make sql` otevře SQL klienta s připravenými tabulkami. Do něj vlož dotaz z `flink-sql/`:
 
-Do klienta pak vlož dotaz z `flink-sql/`.
+| Vzor | SQL | FlinkCEP |
+| --- | --- | --- |
+| Skenování | `scan.sql` | |
+| Beaconing | `beaconing.sql` | |
+| DNS→TLS na podezřelou doménu | `dns_tls.sql` | `make cep` |
+| DNS→libovolné spojení na podezřelou doménu | `dns_conn.sql` | `make cep PATTERN=dns_conn` |
+
+Úloha FlinkCEP běží na pozadí a nálezy zapisuje do topicu `alerts`. V SQL klientovi je ukáže `SELECT * FROM alerts;`. Čte stejný pohled jako SQL varianta a po shodě pokračuje za poslední událostí (`SKIP PAST LAST ROW`), takže se obě liší jen samotným hledáním vzoru.
+
+Skóre domény počítá funkce `dga_score` v Javě. Je v Javě, protože Python UDF nelze volat uvnitř `MATCH_RECOGNIZE` a PyFlink nemá hotový balíček pro Linux na ARM. Shoda s Pythonem se kontroluje při každém sestavení obrazu.
+
+### Syntetické události
+
+DNS dotaz na DGA doménu s následným TLS se ve skutečných záchytech nenašel. Replayer proto do běžného provozu `normal-20` přidává 40 označených případů (`capture` = `synthetic`, servery z rozsahu 203.0.113.0/24). 20 z nich se má najít, 20 je záměrně nesprávných: pozdní TLS, chybějící spojení, neexistující doména a běžná doména. Seznam i s očekávaným výsledkem je v `data/replay/synthetic.csv`.
 
 ## Přehrávání
 
@@ -56,14 +66,14 @@ Zpoždění se počítá v čase záznamu a mění jen okamžik odeslání, ne `
 
 ## Formát zpráv
 
-Zprávy jsou v JSON, klíčem je `orig_h`, `ts` je čas události v sekundách. Všechny navíc obsahují `capture`, `uid` a `delay` (přidané zpoždění v sekundách).
+Zprávy jsou v JSON, klíčem je `orig_h`, `ts` je čas události v sekundách. Kromě `alerts` všechny obsahují i `capture`, `uid` a `delay` (přidané zpoždění v sekundách).
 
 | Topic | Pole |
 | --- | --- |
 | `conn` | `ts`, `orig_h`, `resp_h`, `resp_p`, `proto`, `conn_state`, `orig_bytes` |
 | `dns` | `ts`, `orig_h`, `query`, `answers` |
 | `ssl` | `ts`, `orig_h`, `resp_h`, `server_name` |
-| `dns-scored` | pole z `dns` a `score` |
+| `alerts` | `pattern`, `engine`, `client`, `server_ip`, `domain`, `score`, `dns_ts`, `conn_ts` |
 
 ## Klasifikátor DGA
 
@@ -73,7 +83,7 @@ Logistická regrese nad dvojicemi a trojicemi znaků, doplněná o délku jména
 make model
 ```
 
-Příkaz stáhne data v pevných verzích (Tranco z 2026-12-27, [ukázkové domény DGA](https://github.com/baderj/domain_generation_algorithms) z konkrétního commitu) a zapíše `dga/model.json` a `dga/metrics.json`. Čtvrtina rodin DGA se používá jen k testu a měří úspěšnost na neznámém malwaru. Varianta n-gramů byla vybraná podle stejného testu na menších datech, výsledky proto mohou být mírně optimistické.
+Příkaz stáhne data v pevných verzích (Tranco z 2026-12-27, [ukázkové domény DGA](https://github.com/baderj/domain_generation_algorithms) z konkrétního commitu) a zapíše `dga/model.json` a `dga/metrics.json`. Soubory `suffixes.txt` a `examples.csv` slouží funkci v Javě. Čtvrtina rodin DGA se používá jen k testu a měří úspěšnost na neznámém malwaru. Varianta n-gramů byla vybraná podle stejného testu na menších datech, výsledky proto mohou být mírně optimistické.
 
 Omezení: domény složené ze skutečných slov (například rodina suppobox) model nepozná. Stejně tak náhodná jména pod dynamickým DNS, protože se hodnotí jen jméno poskytovatele.
 
@@ -81,10 +91,11 @@ Omezení: domény složené ze skutečných slov (například rodina suppobox) m
 
 | Cesta | Obsah |
 | --- | --- |
-| `Makefile` | Stažení dat a generování Zeek logů |
+| `Makefile` | Příkazy pro přípravu dat, spuštění a vzory |
 | `replayer/` | Sloučení logů a jejich přehrání do Kafky |
 | `deploy/` | Docker Compose a obraz Flinku s konektorem pro Kafku |
 | `dga/` | Trénink klasifikátoru, model a jeho metriky |
+| `flink-java/` | Funkce `dga_score` a vzor ve FlinkCEP |
 | `flink-sql/` | Definice tabulek a vzory v SQL |
 | `data/` | Záchyty a logy, mimo Git |
 

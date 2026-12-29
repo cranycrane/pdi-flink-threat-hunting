@@ -1,7 +1,9 @@
 name: pdi-threat-hunting
 
 x-flink: &flink
-  build: ./flink
+  build:
+    context: ..
+    dockerfile: deploy/flink/Dockerfile
   image: pdi-flink:2.2.0
   volumes:
     - checkpoints:/opt/flink/checkpoints
@@ -44,7 +46,7 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        for t in conn dns ssl dns-scored; do
+        for t in conn dns ssl alerts; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
             --create --if-not-exists --topic $$t --partitions 4 --replication-factor 1
         done
@@ -68,6 +70,8 @@ services:
     build: ../replayer
     image: pdi-replayer
     profiles: [tools]
+    depends_on:
+      init-topics: { condition: service_completed_successfully }
     volumes:
       - ../data:/data
 

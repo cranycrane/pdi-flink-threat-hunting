@@ -9,6 +9,7 @@ import tldextract
 # z dcky6u1m8u6el.cloudfront.net zbude "cloudfront", ne náhodná subdoména.
 _extract = tldextract.TLDExtract(cache_dir=None, suffix_list_urls=(), include_psl_private_domains=False)
 NGRAM_SIZES = (2, 3)
+SUFFIXES = sorted(_extract.tlds)
 
 
 def label(domain):

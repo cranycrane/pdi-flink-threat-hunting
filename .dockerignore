@@ -1,0 +1,5 @@
+# Do sestavení obrazu Flinku patří jen zdrojové kódy, ne stažená data
+*
+!flink-java
+!dga
+!deploy

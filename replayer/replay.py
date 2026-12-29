@@ -28,6 +28,15 @@ LOCAL_NETS = [ipaddress.ip_network(n) for n in
               ("147.32.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 # O kolik za poslední událostí leží koncová značka: nejdelší okno (1 h) s rezervou.
 END_MARGIN = 2 * 3600
+# Syntetické události se přidávají počítači z běžného záchytu normal-20.
+SYNTHETIC_HOST = "10.120.2.15"
+SYNTHETIC_CASES = {  # případ: (počet, má se najít)
+    "match": (20, True),        # DGA dotaz a do 4 minut TLS na vrácenou IP
+    "too_late": (5, False),     # TLS až po víc než 6 minutách
+    "no_connection": (5, False),
+    "no_answer": (5, False),    # doména neexistuje, TLS jde jinam
+    "benign": (5, False),       # běžná doména
+}
 
 
 class IpMap:
@@ -92,6 +101,37 @@ def load_capture(zeek_dir, capture):
     return events, ip_map
 
 
+def synthetic_events():
+    """DGA dotazy s TLS spojením, které ve skutečných záchytech nejsou.
+
+    Servery mají adresy z rozsahu 203.0.113.0/24, vyhrazeného pro dokumentaci,
+    takže se nemohou plést se skutečným provozem.
+    """
+    rng = random.Random(1)
+    benign = ["wikipedia.org", "mozilla.org", "python.org", "debian.org", "openstreetmap.org"]
+    events, cases = [], []
+    number = 0
+    for case, (count, expected) in SYNTHETIC_CASES.items():
+        for i in range(count):
+            number += 1
+            uid, server = f"synthetic-{case}-{i + 1}", f"203.0.113.{number}"
+            domain = benign[i] if case == "benign" else \
+                "".join(rng.choices("abcdefghijklmnopqrstuvwxy", k=20)) + ".com"
+            asked = round(START + rng.uniform(60, 10_000), 3)
+            wait = rng.uniform(380, 900) if case == "too_late" else rng.uniform(0.05, 240)
+            connected = None if case == "no_connection" else round(asked + wait, 3)
+            common = {"capture": "synthetic", "uid": uid, "orig_h": SYNTHETIC_HOST}
+            events.append({"topic": "dns", "ts": asked, **common, "query": domain,
+                           "answers": [] if case == "no_answer" else [server]})
+            if connected:
+                events.append({"topic": "conn", "ts": connected, **common, "resp_h": server, "resp_p": 443,
+                               "proto": "tcp", "conn_state": "SF", "orig_bytes": 1000})
+                events.append({"topic": "ssl", "ts": connected, **common, "resp_h": server,
+                               "server_name": domain})
+            cases.append([case, SYNTHETIC_HOST, server, domain, asked, connected, expected])
+    return sorted(events, key=lambda e: e["ts"]), cases
+
+
 def prepare(args):
     captures, maps = [], []
     for name in args.captures:
@@ -101,6 +141,14 @@ def prepare(args):
         captures.append(events)
         maps.append(ip_map)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.synthetic:
+        events, cases = synthetic_events()
+        print(f"synthetic: {len(events)} událostí, {len(cases)} případů")
+        captures.append(events)
+        with (args.out / "synthetic.csv").open("w", newline="", encoding="utf-8") as f:
+            out = csv.writer(f)
+            out.writerow(["case", "client", "server_ip", "domain", "dns_ts", "conn_ts", "expected"])
+            out.writerows(cases)
     target = args.out / "events.jsonl"
     partial = target.with_suffix(".part")
     with partial.open("w", encoding="utf-8") as f:
@@ -224,7 +272,7 @@ def reset(args):
     from confluent_kafka.admin import AdminClient, NewTopic
 
     admin = AdminClient({"bootstrap.servers": args.bootstrap})
-    names = [*TOPICS, "dns-scored"]
+    names = [*TOPICS, "alerts"]
     present = [t for t in names if t in admin.list_topics(timeout=10).topics]
     if present:
         for future in admin.delete_topics(present).values():
@@ -267,6 +315,7 @@ def main():
 
     p = commands.add_parser("prepare")
     p.add_argument("captures", nargs="+", help="složky v data/zeek, například 8 normal-20")
+    p.add_argument("--synthetic", action="store_true", help="přidat syntetické DNS→TLS události")
     p.add_argument("--zeek", type=Path, default=Path("/data/zeek"))
     p.add_argument("--out", type=Path, default=Path("/data/replay"))
     p.set_defaults(run=prepare)

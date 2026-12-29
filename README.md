@@ -4,11 +4,11 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 
 ## Stav
 
-- [ ] Nasazení: Kafka, JobManager, dva TaskManagery (připraveno, zbývá ověřit)
+- [x] Nasazení: Kafka, JobManager, dva TaskManagery
 - [x] První verze vzorů ve Flink SQL
 - [x] Stažení dat a generování Zeek logů (`make data`)
 - [ ] Druhý běžný záchyt
-- [ ] Replayer do Kafky
+- [x] Replayer do Kafky
 - [ ] DGA klasifikátor a skórovací úloha
 - [ ] DNS→TLS ve FlinkCEP (Java)
 - [ ] Referenční dávka ve Sparku a porovnání
@@ -16,10 +16,13 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 
 ## Spuštění
 
-Potřebuješ Docker s Compose.
+Potřebuješ `make`, `curl` a Docker s Compose. `make help` vypíše všechny příkazy.
 
 ```sh
-docker compose -f deploy/docker-compose.yml up -d --build
+make data     # stáhne záchyty a vygeneruje Zeek logy
+make up       # spustí Kafku a Flink
+make reset    # vyprázdní topicy
+make replay   # přehraje logy do Kafky, 100× zrychleně (asi 12 minut)
 ```
 
 Flink UI běží na <http://localhost:8081>, Kafka je z hostitele dostupná na `localhost:9094`.
@@ -31,15 +34,32 @@ docker compose -f deploy/docker-compose.yml exec jobmanager \
   ./bin/sql-client.sh -i /opt/flink-sql/00_tables.sql
 ```
 
-Do klienta pak vlož dotaz z `flink-sql/`. Bez replayeru jsou topicy prázdné, takže dotazy zatím nic nevrátí.
+Do klienta pak vlož dotaz z `flink-sql/`.
+
+## Přehrávání
+
+`make events` sloučí všechny záchyty do `data/replay/events.jsonl`, seřazeného podle času události. Ze stejného souboru čte i dávka ve Sparku, takže obě větve mají totožný vstup. Úpravy oproti původním logům:
+
+- **Čas:** každý záchyt je posunutý o konstantu tak, aby začínal 2026-01-01 00:00 UTC. Intervaly uvnitř záchytu se nemění.
+- **Adresy:** místní adresy jsou přečíslované podle záchytu, protože infikovaný počítač má ve všech scénářích CTU-13 stejnou IP. `147.32.84.165` ze scénáře 8 je `10.8.84.165`, běžný provoz `normal-20` má síť `10.120.0.0/16`. Převod je v `data/replay/ip_map.csv`.
+- **Dohledání:** `capture` a `uid` vedou zpět k řádku v `data/zeek/<capture>/`.
+
+| Příklad | Co udělá |
+| --- | --- |
+| `make replay SPEED=0` | pošle vše bez čekání |
+| `make replay ARGS="--captures 8 normal-20"` | přehraje jen vybrané záchyty |
+| `make replay ARGS="--ooo-share 0.1 --ooo-max 5"` | 10 % událostí opozdí o 0 až 5 s |
+| `make replay ARGS="--late-share 0.05 --late-by 60"` | 5 % událostí opozdí o 60 s, tedy za watermark (10 s) |
+
+Zpoždění se počítá v čase záznamu a mění jen okamžik odeslání, ne `ts`. Náhoda je daná parametrem `--seed`. Na konci přehrávání dostane každá partition značku (`capture` = `end`), která posune watermark a uzavře poslední okna.
 
 ## Formát zpráv
 
-Replayer převádí Zeek záznamy na JSON s těmito poli. Klíčem zprávy je `orig_h`, `ts` je čas v sekundách.
+Zprávy jsou v JSON, klíčem je `orig_h`, `ts` je čas události v sekundách. Všechny navíc obsahují `capture`, `uid` a `delay` (přidané zpoždění v sekundách).
 
 | Topic | Pole |
 | --- | --- |
-| `conn` | `ts`, `orig_h`, `resp_h`, `resp_p`, `conn_state` |
+| `conn` | `ts`, `orig_h`, `resp_h`, `resp_p`, `proto`, `conn_state`, `orig_bytes` |
 | `dns` | `ts`, `orig_h`, `query`, `answers` |
 | `ssl` | `ts`, `orig_h`, `resp_h`, `server_name` |
 | `dns-scored` | pole z `dns` a `score` |
@@ -49,6 +69,7 @@ Replayer převádí Zeek záznamy na JSON s těmito poli. Klíčem zprávy je `o
 | Cesta | Obsah |
 | --- | --- |
 | `Makefile` | Stažení dat a generování Zeek logů |
+| `replayer/` | Sloučení logů a jejich přehrání do Kafky |
 | `deploy/` | Docker Compose a obraz Flinku s konektorem pro Kafku |
 | `flink-sql/` | Definice tabulek a vzory v SQL |
 | `data/` | Záchyty a logy, mimo Git |

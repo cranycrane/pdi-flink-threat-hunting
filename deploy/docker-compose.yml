@@ -63,5 +63,13 @@ services:
     deploy:
       replicas: 2
 
+  # Spouští se jen přes make (docker compose run), ne společně s clusterem.
+  replayer:
+    build: ../replayer
+    image: pdi-replayer
+    profiles: [tools]
+    volumes:
+      - ../data:/data
+
 volumes:
   checkpoints:

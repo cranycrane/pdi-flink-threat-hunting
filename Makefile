@@ -1,20 +1,27 @@
-# Příprava dat: stažení záchytů a vygenerování Zeek logů.
-#   make data    všechno (asi 650 MB ke stažení)
+# Příprava dat, spuštění clusteru a přehrání logů do Kafky.
 #   make help    přehled cílů
 # Potřebuje: make, curl, Docker. Hotové soubory se znovu nevytvářejí.
 
 BASE_URL   := https://mcfp.felk.cvut.cz/publicDatasets
-ZEEK_IMAGE ?= zeek/zeek
+ZEEK_IMAGE ?= zeek/zeek:9.0.2
+COMPOSE    := docker compose -f deploy/docker-compose.yml
+REPLAYER    = $(COMPOSE) run --rm --build
+EVENTS     := data/replay/events.jsonl
+
+# Přehrávání: make replay SPEED=0 ARGS="--late-share 0.05 --late-by 60"
+SPEED      ?= 100
+ARGS       ?=
 SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum -a 256)
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek
+.PHONY: help data pcap zeek up down events reset replay
 
 # $(call zachyt,složka záchytu,složka logů,soubor,složka na serveru,SHA-256)
 define zachyt
 PCAPS += data/$(1)/$(3)
 LOGS  += data/zeek/$(2)/conn.log
+CAPTURES += $(2)
 
 data/$(1)/$(3):
 	@mkdir -p $$(@D)
@@ -43,7 +50,26 @@ help:
 	@echo "make data   stáhne záchyty a vygeneruje Zeek logy"
 	@echo "make pcap   jen stáhne záchyty do data/"
 	@echo "make zeek   vygeneruje logy do data/zeek/ (chybějící záchyty stáhne)"
+	@echo "make up     spustí Kafku a Flink"
+	@echo "make down   zastaví je"
+	@echo "make events sloučí logy do $(EVENTS)"
+	@echo "make replay přehraje události do Kafky (SPEED=100, ARGS=...)"
+	@echo "make reset  vyprázdní topicy před dalším přehráním"
 
 data: zeek
 pcap: $(PCAPS)
 zeek: $(LOGS)
+
+up:
+	$(COMPOSE) up -d --build
+down:
+	$(COMPOSE) down
+
+events: $(EVENTS)
+$(EVENTS): $(LOGS) replayer/replay.py
+	$(REPLAYER) --user "$$(id -u):$$(id -g)" replayer prepare $(CAPTURES)
+
+reset:
+	$(REPLAYER) replayer reset
+replay: $(EVENTS)
+	$(REPLAYER) replayer send --speed $(SPEED) $(ARGS)

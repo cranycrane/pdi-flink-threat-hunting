@@ -23,7 +23,7 @@ SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || 
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek up down sql detect cep events reset replay batch compare model
+.PHONY: help data pcap zeek up down sql detect cep events reset replay batch compare experiment-disorder model
 
 # $(call zeek,složka logů,cesta k záchytu)
 define zeek
@@ -88,6 +88,7 @@ help:
 	@echo "make reset  vyprázdní topicy před dalším přehráním"
 	@echo "make batch  spočítá referenční výsledky ve Sparku"
 	@echo "make compare porovná nálezy Flinku s dávkou"
+	@echo "make experiment-disorder  vliv pozdních událostí, asi 1,5 h (QUICK=1 jen zkouška)"
 	@echo "make model  natrénuje klasifikátor DGA (hotový model je v Gitu)"
 
 data: zeek
@@ -102,10 +103,9 @@ down:
 sql:
 	$(COMPOSE) exec jobmanager ./bin/sql-client.sh -i /opt/flink-sql/tables.sql
 detect:
-	$(COMPOSE) exec jobmanager sh /opt/flink-sql/detect.sh $(PATTERNS)
+	$(COMPOSE) exec jobmanager sh /opt/flink-sql/submit.sh sql $(PATTERNS)
 cep:
-	$(COMPOSE) exec jobmanager ./bin/flink run -d -c cz.pdi.DnsCepJob /opt/flink/lib/pdi.jar \
-	  /opt/flink-sql/tables.sql $(PATTERN)
+	$(COMPOSE) exec jobmanager sh /opt/flink-sql/submit.sh cep $(PATTERN)
 
 events: $(EVENTS)
 $(EVENTS): $(LOGS) replayer/replay.py
@@ -118,11 +118,14 @@ replay: $(EVENTS)
 
 batch: $(EVENTS)
 	@mkdir -p results
-	$(COMPOSE) run --rm --build batch
+	$(COMPOSE) run --rm --build batch $(if $(HOURS),--hours $(HOURS) --out /results/expected_$(HOURS)h.csv)
 compare:
 	@mkdir -p results
 	$(REPLAYER) --entrypoint python replayer /app/compare.py collect
 	$(REPLAYER) --no-deps --entrypoint python replayer /app/compare.py report
+
+experiment-disorder: $(EVENTS) up
+	bash experiments/disorder.sh $(if $(QUICK),quick)
 
 $(TRANCO):
 	@mkdir -p $(@D)

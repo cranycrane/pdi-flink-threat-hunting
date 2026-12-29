@@ -192,12 +192,15 @@ def message_count(consumer, topic):
 
 
 def send(args):
+    """Vrátí skutečný čas začátku a čas záznamu, který mu odpovídá."""
     from confluent_kafka import Consumer, Producer
 
     with args.events.open(encoding="utf-8") as f:
         events = [json.loads(line) for line in f]
     if args.captures:
         events = [e for e in events if e["capture"] in args.captures]
+    if args.hours:
+        events = [e for e in events if e["ts"] < START + args.hours * 3600]
     if not events:
         raise SystemExit("Není co přehrávat, zkontroluj --captures.")
 
@@ -244,6 +247,10 @@ def send(args):
     first, last = plan[0][0], plan[-1][0]
     tempo = f"{args.speed:g}x" if args.speed else "nejvyšší rychlost"
     print(f"{len(plan)} událostí, {(last - first) / 3600:.1f} h záznamu, {tempo}", flush=True)
+    # První zpráva čeká na navázání spojení. Pošle se předem, ať nezkreslí začátek měření.
+    heartbeat(first)
+    producer.flush()
+    wall = time.time()
     began = shown = time.monotonic()
     counts = dict.fromkeys(TOPICS, 0)
     next_beat = first + args.heartbeat
@@ -273,7 +280,8 @@ def send(args):
     undelivered = producer.flush(30)
     if failed or undelivered:
         raise SystemExit(f"Nedoručeno {len(failed) + undelivered} zpráv: {failed[:1]}")
-    print(f"Hotovo za {took:.1f} s: " + ", ".join(f"{t} {n}" for t, n in counts.items()))
+    print(f"Hotovo za {took:.1f} s: " + ", ".join(f"{t} {n}" for t, n in counts.items()), flush=True)
+    return {"wall": wall, "first": first}
 
 
 def reset(args):
@@ -290,7 +298,10 @@ def reset(args):
     deadline = time.monotonic() + 30
     missing = names
     while missing:
-        futures = admin.create_topics([NewTopic(t, args.partitions, 1) for t in missing])
+        futures = admin.create_topics([
+            # U nálezů Kafka zapíše vlastní čas přijetí, z něj se počítá zpoždění detekce.
+            NewTopic(t, args.partitions, 1, config={"message.timestamp.type": "LogAppendTime"} if t == "alerts" else {})
+            for t in missing])
         missing = []
         for topic, future in futures.items():
             try:
@@ -318,6 +329,28 @@ def positive(text):
     return value
 
 
+def add_send_arguments(p):
+    p.add_argument("--events", type=Path, default=Path("/data/replay/events.jsonl"))
+    p.add_argument("--bootstrap", default="kafka:9092")
+    p.add_argument("--captures", nargs="+", help="jen vybrané záchyty")
+    p.add_argument("--hours", type=positive, default=0, help="jen začátek záznamu, 0 = celý")
+    p.add_argument("--speed", type=positive, default=100, help="násobek skutečné rychlosti, 0 = bez čekání")
+    p.add_argument("--ooo-share", type=share, default=0, help="podíl událostí mimo pořadí")
+    p.add_argument("--ooo-max", type=positive, default=5, help="jejich největší zpoždění v s času záznamu")
+    p.add_argument("--late-share", type=share, default=0, help="podíl pozdních událostí")
+    p.add_argument("--late-by", type=positive, default=60, help="jejich zpoždění v s času záznamu")
+    p.add_argument("--heartbeat", type=float, default=30, help="rozestup heartbeatů v s času záznamu")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--append", action="store_true", help="neptat se na prázdné topicy")
+
+
+def check_send_arguments(parser, args):
+    if args.heartbeat <= 0:
+        parser.error("--heartbeat musí být kladný")
+    if args.ooo_share + args.late_share > 1:
+        parser.error("--ooo-share a --late-share dají dohromady víc než 1")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -330,17 +363,7 @@ def main():
     p.set_defaults(run=prepare)
 
     p = commands.add_parser("send")
-    p.add_argument("--events", type=Path, default=Path("/data/replay/events.jsonl"))
-    p.add_argument("--bootstrap", default="kafka:9092")
-    p.add_argument("--captures", nargs="+", help="jen vybrané záchyty")
-    p.add_argument("--speed", type=positive, default=100, help="násobek skutečné rychlosti, 0 = bez čekání")
-    p.add_argument("--ooo-share", type=share, default=0, help="podíl událostí mimo pořadí")
-    p.add_argument("--ooo-max", type=positive, default=5, help="jejich největší zpoždění v s času záznamu")
-    p.add_argument("--late-share", type=share, default=0, help="podíl pozdních událostí")
-    p.add_argument("--late-by", type=positive, default=60, help="jejich zpoždění v s času záznamu")
-    p.add_argument("--heartbeat", type=float, default=30, help="rozestup heartbeatů v s času záznamu")
-    p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--append", action="store_true", help="neptat se na prázdné topicy")
+    add_send_arguments(p)
     p.set_defaults(run=send)
 
     p = commands.add_parser("reset")
@@ -349,10 +372,8 @@ def main():
     p.set_defaults(run=reset)
 
     args = parser.parse_args()
-    if args.command == "send" and args.heartbeat <= 0:
-        parser.error("--heartbeat musí být kladný")
-    if args.command == "send" and args.ooo_share + args.late_share > 1:
-        parser.error("--ooo-share a --late-share dají dohromady víc než 1")
+    if args.command == "send":
+        check_send_arguments(parser, args)
     args.run(args)
 
 

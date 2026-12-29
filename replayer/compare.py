@@ -21,23 +21,32 @@ def give_to_owner(path):
         os.chown(path, owner.st_uid, owner.st_gid)
 
 
-def collect(args):
+def fetch(bootstrap, idle):
+    """Přečte všechny nálezy z topicu alerts; skončí, když idle sekund žádný nepřijde.
+
+    Vrací dvojice (nález, čas zápisu do Kafky v sekundách).
+    """
     from confluent_kafka import Consumer, TopicPartition
 
-    consumer = Consumer({"bootstrap.servers": args.bootstrap, "group.id": "compare", "enable.auto.commit": False})
+    consumer = Consumer({"bootstrap.servers": bootstrap, "group.id": "compare", "enable.auto.commit": False})
     partitions = consumer.list_topics("alerts", timeout=10).topics["alerts"].partitions
     consumer.assign([TopicPartition("alerts", p, 0) for p in partitions])
     rows, last = [], time.monotonic()
-    print(f"Čtu nálezy, skončím po {args.idle:g} s bez nového", flush=True)
-    while time.monotonic() - last < args.idle:
+    print(f"Čtu nálezy, skončím po {idle:g} s bez nového", flush=True)
+    while time.monotonic() - last < idle:
         message = consumer.poll(1)
         if message is None:
             continue
         if message.error():
             raise SystemExit(message.error())
-        rows.append(json.loads(message.value()))
+        rows.append((json.loads(message.value()), message.timestamp()[1] / 1000))
         last = time.monotonic()
     consumer.close()
+    return rows
+
+
+def collect(args):
+    rows = [row for row, _ in fetch(args.bootstrap, args.idle)]
     with args.out.open("w", newline="", encoding="utf-8") as f:
         out = csv.DictWriter(f, COLUMNS, extrasaction="ignore")
         out.writeheader()
@@ -46,15 +55,24 @@ def collect(args):
     print(f"{len(rows)} nálezů uloženo do {args.out}")
 
 
-def read(path):
+def place_and_interval(row):
+    """Co nález určuje: (klient, cíl, port) a časový interval."""
+    place = tuple("" if row[c] is None else str(row[c]) for c in ("client", "target", "port"))
+    return place, (round(float(row["start_ts"]), 3), round(float(row["end_ts"]), 3))
+
+
+def group(rows):
     """Nálezy podle (vzor, engine): {(klient, cíl, port): seznam intervalů}."""
     result = defaultdict(lambda: defaultdict(list))
-    with path.open(encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            place = (r["client"], r["target"], r["port"])
-            interval = (round(float(r["start_ts"]), 3), round(float(r["end_ts"]), 3))
-            result[r["pattern"], r.get("engine", "")][place].append(interval)
+    for r in rows:
+        place, interval = place_and_interval(r)
+        result[r["pattern"], r.get("engine", "")][place].append(interval)
     return result
+
+
+def read(path):
+    with path.open(encoding="utf-8") as f:
+        return group(csv.DictReader(f))
 
 
 def merge(intervals):

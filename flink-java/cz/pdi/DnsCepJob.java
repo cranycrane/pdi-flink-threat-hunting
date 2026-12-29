@@ -15,6 +15,7 @@ import org.apache.flink.cep.nfa.aftermatch.AfterMatchSkipStrategy;
 import org.apache.flink.cep.pattern.conditions.SimpleCondition;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.table.api.bridge.java.StreamStatementSet;
 import org.apache.flink.table.api.bridge.java.StreamTableEnvironment;
 import org.apache.flink.types.Row;
 import org.apache.flink.util.Collector;
@@ -23,7 +24,7 @@ import org.apache.flink.util.Collector;
  * Vzor „DNS dotaz na podezřelou doménu, potom spojení na vrácenou IP“ v knihovně FlinkCEP.
  *
  * <p>Vstup čte ze stejného pohledu jako varianta s MATCH_RECOGNIZE, takže se obě liší jen
- * samotným hledáním vzoru. Parametry: soubor s tabulkami, vzor (dns_tls nebo dns_conn).
+ * samotným hledáním vzoru. Parametry: soubor s tabulkami, vzory (dns_tls, dns_conn).
  */
 public final class DnsCepJob {
     private static final double THRESHOLD = 0.9;
@@ -35,17 +36,21 @@ public final class DnsCepJob {
             Types.STRING, Types.DOUBLE, Types.DOUBLE, Types.DOUBLE);
 
     public static void main(String[] args) throws Exception {
-        String pattern = args[1];
-        if (!pattern.equals("dns_tls") && !pattern.equals("dns_conn")) {
-            throw new IllegalArgumentException("Neznámý vzor " + pattern);
+        List<String> patterns = List.of(args).subList(1, args.length);
+        if (patterns.isEmpty() || !List.of("dns_tls", "dns_conn").containsAll(patterns)) {
+            throw new IllegalArgumentException("Vzory mohou být dns_tls a dns_conn, ne " + patterns);
         }
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         StreamTableEnvironment tables = StreamTableEnvironment.create(env);
-        tables.getConfig().set("pipeline.name", "cep " + pattern);
+        tables.getConfig().set("pipeline.name", "cep " + String.join(" ", patterns));
         runScript(tables, Files.readString(Path.of(args[0])));
 
-        DataStream<Row> events = tables.toDataStream(tables.from(pattern + "_events"));
-        tables.fromDataStream(detect(events, pattern)).insertInto("alerts").execute();
+        StreamStatementSet statements = tables.createStatementSet();
+        for (String pattern : patterns) {
+            DataStream<Row> events = tables.toDataStream(tables.from(pattern + "_events"));
+            statements.add(tables.fromDataStream(detect(events, pattern)).insertInto("alerts"));
+        }
+        statements.execute();
     }
 
     static DataStream<Row> detect(DataStream<Row> events, String name) {

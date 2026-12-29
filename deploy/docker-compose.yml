@@ -76,6 +76,13 @@ services:
       - ../data:/data
       - ../results:/results
 
+  plot:
+    build: ../experiments
+    image: pdi-plot
+    profiles: [tools]
+    volumes:
+      - ../results:/results
+
   batch:
     build:
       context: ..

@@ -76,6 +76,7 @@ def dns_then(pattern, dns, connections):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--events", default="/data/replay/events.jsonl")
+    p.add_argument("--hours", type=float, default=0, help="jen začátek záznamu, 0 = celý")
     p.add_argument("--dga", type=Path, default=Path("/app/dga"), help="složka se scorer.py a model.json")
     p.add_argument("--out", type=Path, default=Path("/results/expected.csv"))
     args = p.parse_args()
@@ -84,7 +85,11 @@ def main():
              .config("spark.sql.session.timeZone", "UTC").config("spark.ui.enabled", "false")
              .config("spark.sql.shuffle.partitions", "8").config("spark.driver.memory", "2g").getOrCreate())
     spark.sparkContext.setLogLevel("ERROR")
-    events = spark.read.schema(SCHEMA).json(args.events).withColumn("time", F.timestamp_seconds("ts")).cache()
+    events = spark.read.schema(SCHEMA).json(args.events).withColumn("time", F.timestamp_seconds("ts"))
+    if args.hours:
+        start = events.agg(F.min("ts")).first()[0]
+        events = events.where(F.col("ts") < start + args.hours * 3600)
+    events.cache()
     conn, dns, ssl = (events.where(F.col("topic") == t) for t in ("conn", "dns", "ssl"))
 
     # Skóre stačí spočítat jednou pro každou doménu, jejich seznam se vejde do paměti.

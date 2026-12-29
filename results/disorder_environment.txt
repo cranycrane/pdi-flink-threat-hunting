@@ -1,0 +1,5 @@
+datum: 2026-12-29 22:32
+systém: Darwin 25.4.0 arm64
+docker: 29.2.1, 4 CPU, 8307822592 B paměti
+záznam: prvních 2 h, zrychlení 100x, pozdní události o 60 s, zpřeházené o 0 až 5 s
+flink: paralelita 2, 2 TaskManagery, watermark a buffery po 5 ms

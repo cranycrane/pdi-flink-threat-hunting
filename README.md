@@ -14,7 +14,8 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 - [x] DNS→TLS ve FlinkCEP
 - [x] Porovnání nálezů Flinku s dávkou
 - [ ] Referenční dávka ve Sparku (výsledky hotové, zbývá ověřit `make batch` v Dockeru)
-- [ ] Experimenty a grafy
+- [ ] Experiment se zpožděnými událostmi (připravený, zbývá změřit)
+- [ ] Experimenty s výkonem a velikostí stavu
 
 ## Spuštění
 
@@ -73,6 +74,23 @@ make compare                  # results/correctness.csv
 
 Před porovnáním spusť každý vzor jen jednou, jinak se nálezy zdvojí (sloupec `dupl.`). Precision a recall měří shodu s dávkou, ne to, jestli je nález opravdu malware. To ověřují syntetické případy, které skript vyhodnotí zvlášť.
 
+## Experiment: zpožděné události
+
+```sh
+make experiment-disorder QUICK=1   # zkouška, dva běhy
+make experiment-disorder           # celé měření, 45 běhů
+```
+
+Mění se podíl zpřeházených a pozdních událostí a to, jak dlouho na ně Flink čeká (watermark 10, 30 a 90 s). Každá kombinace běží třikrát s jiným výběrem událostí. Měří se chybějící, přebývající a zdvojené nálezy vůči dávce (`results/expected_2h.csv`, vznikne příkazem `make batch HOURS=2`) a zpoždění nálezu.
+
+- Přehrávají se první 2 hodiny záznamu 100× zrychleně. Přerušené měření po novém spuštění pokračuje.
+- Zpoždění nálezu je v čase záznamu: od konce okna, u DNS vzorů od spojení, do zápisu do Kafky. Režie Flinku se zrychlením násobí, 10 ms skutečného času je v grafu 1 s.
+- Flink proto při měření posouvá watermark a odesílá data každých 5 ms místo výchozích 200 a 100 ms.
+
+Před měřením (a po každém restartu Flinku) proběhne zahřívací běh, který se nezapočítává: čerstvě spuštěný Flink je pomalejší a zkreslil by zpoždění.
+
+Výsledky jsou v `results/`: `disorder.csv` (jednotlivé běhy), `disorder_summary.csv` (průměry a směrodatné odchylky), `disorder_recall.png`, `disorder_delay.png` a `disorder_environment.txt` (hardware a nastavení).
+
 ## Přehrávání
 
 `make events` sloučí všechny záchyty do `data/replay/events.jsonl`, seřazeného podle času události. Ze stejného souboru čte i dávka ve Sparku, takže obě větve mají totožný vstup. Úpravy oproti původním logům:
@@ -84,6 +102,7 @@ Před porovnáním spusť každý vzor jen jednou, jinak se nálezy zdvojí (slo
 | Příklad | Co udělá |
 | --- | --- |
 | `make replay SPEED=0` | pošle vše bez čekání |
+| `make replay ARGS="--hours 2"` | přehraje jen první 2 hodiny |
 | `make replay ARGS="--captures 8 normal-20"` | přehraje jen vybrané záchyty |
 | `make replay ARGS="--ooo-share 0.1 --ooo-max 5"` | 10 % událostí opozdí o 0 až 5 s |
 | `make replay ARGS="--late-share 0.05 --late-by 60"` | 5 % událostí opozdí o 60 s, tedy za watermark (10 s) |
@@ -125,6 +144,7 @@ Omezení: domény složené ze skutečných slov (například rodina suppobox) m
 | `replayer/` | Sloučení logů, jejich přehrání do Kafky a porovnání nálezů |
 | `deploy/` | Docker Compose a obraz Flinku s konektorem pro Kafku |
 | `dga/` | Trénink klasifikátoru, model a jeho metriky |
+| `experiments/` | Skripty měření a grafů |
 | `batch/` | Referenční dávka ve Sparku |
 | `results/` | Referenční nálezy a výsledky měření |
 | `flink-java/` | Funkce `dga_score` a vzor ve FlinkCEP |

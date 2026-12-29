@@ -30,8 +30,8 @@ public final class DnsCepJob {
     private static final Duration WITHIN = Duration.ofMinutes(5);
 
     static final TypeInformation<Row> ALERT = Types.ROW_NAMED(
-            new String[] {"pattern", "engine", "client", "server_ip", "domain", "score", "dns_ts", "conn_ts"},
-            Types.STRING, Types.STRING, Types.STRING, Types.STRING,
+            new String[] {"pattern", "engine", "client", "target", "port", "domain", "score", "start_ts", "end_ts"},
+            Types.STRING, Types.STRING, Types.STRING, Types.STRING, Types.INT,
             Types.STRING, Types.DOUBLE, Types.DOUBLE, Types.DOUBLE);
 
     public static void main(String[] args) throws Exception {
@@ -91,7 +91,7 @@ public final class DnsCepJob {
         public void processMatch(Map<String, List<Row>> match, Context context, Collector<Row> out) {
             Row dns = match.get("dns").get(0);
             Row conn = match.get("conn").get(0);
-            out.collect(Row.of(name, "cep", dns.getField("client"), dns.getField("server_ip"),
+            out.collect(Row.of(name, "cep", dns.getField("client"), dns.getField("server_ip"), null,
                     dns.getField("name"), dns.getField("score"), dns.getField("ts"), conn.getField("ts")));
         }
     }

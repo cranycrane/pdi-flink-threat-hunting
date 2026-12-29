@@ -1,0 +1,156 @@
+"""Porovná nálezy Flinku s referenční dávkou ze Sparku.
+
+  collect  stáhne nálezy z topicu alerts do CSV
+  report   spočítá precision a recall pro každý vzor a engine
+"""
+import argparse
+import csv
+import json
+import os
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+COLUMNS = ("pattern", "engine", "client", "target", "port", "domain", "score", "start_ts", "end_ts")
+
+
+def give_to_owner(path):
+    """Kontejner běží jako root, výsledek má patřit vlastníkovi složky."""
+    if os.getuid() == 0:
+        owner = path.parent.stat()
+        os.chown(path, owner.st_uid, owner.st_gid)
+
+
+def collect(args):
+    from confluent_kafka import Consumer, TopicPartition
+
+    consumer = Consumer({"bootstrap.servers": args.bootstrap, "group.id": "compare", "enable.auto.commit": False})
+    partitions = consumer.list_topics("alerts", timeout=10).topics["alerts"].partitions
+    consumer.assign([TopicPartition("alerts", p, 0) for p in partitions])
+    rows, last = [], time.monotonic()
+    print(f"Čtu nálezy, skončím po {args.idle:g} s bez nového", flush=True)
+    while time.monotonic() - last < args.idle:
+        message = consumer.poll(1)
+        if message is None:
+            continue
+        if message.error():
+            raise SystemExit(message.error())
+        rows.append(json.loads(message.value()))
+        last = time.monotonic()
+    consumer.close()
+    with args.out.open("w", newline="", encoding="utf-8") as f:
+        out = csv.DictWriter(f, COLUMNS, extrasaction="ignore")
+        out.writeheader()
+        out.writerows(rows)
+    give_to_owner(args.out)
+    print(f"{len(rows)} nálezů uloženo do {args.out}")
+
+
+def read(path):
+    """Nálezy podle (vzor, engine): {(klient, cíl, port): seznam intervalů}."""
+    result = defaultdict(lambda: defaultdict(list))
+    with path.open(encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            place = (r["client"], r["target"], r["port"])
+            interval = (round(float(r["start_ts"]), 3), round(float(r["end_ts"]), 3))
+            result[r["pattern"], r.get("engine", "")][place].append(interval)
+    return result
+
+
+def merge(intervals):
+    """Spojí překrývající se intervaly: jeden útok ohlášený více okny je jeden incident."""
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def ratio(part, whole):
+    return round(part / whole, 4) if whole else None
+
+
+def compare(expected, found):
+    """Přesná shoda jednotlivých nálezů a shoda incidentů (stačí překryv)."""
+    want = {(p, i) for p, items in expected.items() for i in items}
+    have = Counter((p, i) for p, items in found.items() for i in items)
+    hits = len(want & set(have))
+
+    def overlapped(ours, theirs):
+        """Kolik incidentů z ours se překrývá s některým z theirs, a kolik jich je celkem."""
+        total = matched = 0
+        for place, items in ours.items():
+            others = merge(theirs.get(place, []))
+            for start, end in merge(items):
+                total += 1
+                matched += any(s <= end and start <= e for s, e in others)
+        return matched, total
+
+    right, reported = overlapped(found, expected)
+    caught, incidents = overlapped(expected, found)
+    return {
+        "expected": len(want), "found": len(have), "duplicates": sum(have.values()) - len(have),
+        "precision": ratio(hits, len(have)), "recall": ratio(hits, len(want)),
+        "incidents_expected": incidents, "incidents_found": reported,
+        "incident_precision": ratio(right, reported), "incident_recall": ratio(caught, incidents),
+    }
+
+
+def report(args):
+    expected, found = read(args.expected), read(args.found)
+    runs = sorted(found)
+    # Vzor, který dávka našla a SQL vůbec ne, nesmí z tabulky potichu zmizet.
+    runs += [(p, "sql") for p, _ in expected if (p, "sql") not in found]
+    lines = [{"pattern": p, "engine": e, **compare(expected.get((p, ""), {}), found.get((p, e), {}))}
+             for p, e in sorted(runs)]
+    with args.out.open("w", newline="", encoding="utf-8") as f:
+        out = csv.DictWriter(f, lines[0])
+        out.writeheader()
+        out.writerows(lines)
+    give_to_owner(args.out)
+
+    def percent(value):
+        return "-" if value is None else f"{value:.1%}"
+
+    print(f"{'vzor':<17}{'engine':<8}{'dávka':>6}{'Flink':>7}{'dupl.':>7}{'precision':>11}{'recall':>9}"
+          f"{'incidenty':>11}{'precision':>11}{'recall':>9}")
+    for r in lines:
+        incidents = f"{r['incidents_found']}/{r['incidents_expected']}"
+        print(f"{r['pattern']:<17}{r['engine']:<8}{r['expected']:>6}{r['found']:>7}{r['duplicates']:>7}"
+              f"{percent(r['precision']):>11}{percent(r['recall']):>9}{incidents:>11}"
+              f"{percent(r['incident_precision']):>11}{percent(r['incident_recall']):>9}")
+
+    if args.synthetic.exists():
+        with args.synthetic.open(encoding="utf-8") as f:
+            cases = list(csv.DictReader(f))
+        servers = {c["server_ip"] for c in cases}
+        truth = {c["server_ip"] for c in cases if c["expected"] == "True"}
+        for (pattern, engine), places in sorted(found.items()):
+            if pattern == "dns_tls":
+                hit = {target for _, target, _ in places} & servers
+                print(f"Syntetické DNS→TLS, {engine}: správně {len(hit & truth)} z {len(truth)}, "
+                      f"chybně {len(hit - truth)} z {len(servers - truth)} záměrně nesprávných")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = p.add_subparsers(dest="command", required=True)
+    c = commands.add_parser("collect")
+    c.add_argument("--bootstrap", default="kafka:9092")
+    c.add_argument("--idle", type=float, default=45, help="delší než interval checkpointů")
+    c.add_argument("--out", type=Path, default=Path("/results/flink.csv"))
+    c.set_defaults(run=collect)
+    c = commands.add_parser("report")
+    c.add_argument("--expected", type=Path, default=Path("/results/expected.csv"))
+    c.add_argument("--found", type=Path, default=Path("/results/flink.csv"))
+    c.add_argument("--synthetic", type=Path, default=Path("/data/replay/synthetic.csv"))
+    c.add_argument("--out", type=Path, default=Path("/results/correctness.csv"))
+    c.set_defaults(run=report)
+    args = p.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

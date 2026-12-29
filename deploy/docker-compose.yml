@@ -74,6 +74,17 @@ services:
       init-topics: { condition: service_completed_successfully }
     volumes:
       - ../data:/data
+      - ../results:/results
+
+  batch:
+    build:
+      context: ..
+      dockerfile: batch/Dockerfile
+    image: pdi-batch
+    profiles: [tools]
+    volumes:
+      - ../data:/data:ro
+      - ../results:/results
 
 volumes:
   checkpoints:

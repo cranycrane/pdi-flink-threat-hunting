@@ -27,3 +27,6 @@ derby.log
 .idea/
 .vscode/
 .DS_Store
+
+# Nálezy stažené z Kafky, vznikají při každém make compare
+/results/flink.csv

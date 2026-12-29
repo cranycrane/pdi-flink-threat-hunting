@@ -10,9 +10,10 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 - [ ] Druhý běžný záchyt
 - [x] Replayer do Kafky
 - [x] DGA klasifikátor (`make model`)
-- [ ] Skórování DNS dotazů ve Flinku (napsané, zbývá ověřit v Dockeru)
-- [ ] DNS→TLS ve FlinkCEP (napsané, zbývá ověřit v Dockeru)
-- [ ] Referenční dávka ve Sparku a porovnání
+- [x] Skórování DNS dotazů ve Flinku
+- [x] DNS→TLS ve FlinkCEP
+- [x] Porovnání nálezů Flinku s dávkou
+- [ ] Referenční dávka ve Sparku (výsledky hotové, zbývá ověřit `make batch` v Dockeru)
 - [ ] Experimenty a grafy
 
 ## Spuštění
@@ -30,22 +31,47 @@ Flink UI běží na <http://localhost:8081>, Kafka je z hostitele dostupná na `
 
 ## Vzory
 
-`make sql` otevře SQL klienta s připravenými tabulkami. Do něj vlož dotaz z `flink-sql/`:
+Každý vzor v SQL je jeden dotaz ve složce `flink-sql/`:
 
 | Vzor | SQL | FlinkCEP |
 | --- | --- | --- |
-| Skenování | `scan.sql` | |
+| Horizontální sken | `scan_horizontal.sql` | |
+| Vertikální sken | `scan_vertical.sql` | |
 | Beaconing | `beaconing.sql` | |
 | DNS→TLS na podezřelou doménu | `dns_tls.sql` | `make cep` |
 | DNS→libovolné spojení na podezřelou doménu | `dns_conn.sql` | `make cep PATTERN=dns_conn` |
 
-Úloha FlinkCEP běží na pozadí a nálezy zapisuje do topicu `alerts`. V SQL klientovi je ukáže `SELECT * FROM alerts;`. Čte stejný pohled jako SQL varianta a po shodě pokračuje za poslední událostí (`SKIP PAST LAST ROW`), takže se obě liší jen samotným hledáním vzoru.
+- `make detect` spustí všechny vzory v SQL na pozadí, `make detect PATTERNS=beaconing` jen vybrané.
+- `make sql` otevře SQL klienta. Dotaz ze souboru v něm jde pustit přímo, uložené nálezy ukáže `SELECT * FROM alerts;`.
+
+SQL i FlinkCEP zapisují nálezy do topicu `alerts`. CEP čte stejný pohled jako SQL varianta a po shodě pokračuje za poslední událostí (`SKIP PAST LAST ROW`), takže se obě liší jen samotným hledáním vzoru.
 
 Skóre domény počítá funkce `dga_score` v Javě. Je v Javě, protože Python UDF nelze volat uvnitř `MATCH_RECOGNIZE` a PyFlink nemá hotový balíček pro Linux na ARM. Shoda s Pythonem se kontroluje při každém sestavení obrazu.
 
 ### Syntetické události
 
 DNS dotaz na DGA doménu s následným TLS se ve skutečných záchytech nenašel. Replayer proto do běžného provozu `normal-20` přidává 40 označených případů (`capture` = `synthetic`, servery z rozsahu 203.0.113.0/24). 20 z nich se má najít, 20 je záměrně nesprávných: pozdní TLS, chybějící spojení, neexistující doména a běžná doména. Seznam i s očekávaným výsledkem je v `data/replay/synthetic.csv`.
+
+## Porovnání s dávkou
+
+Referenční výsledky počítá Spark nad celým souborem `events.jsonl` najednou, s nezávisle napsanými vzory a stejným modelem DGA.
+
+```sh
+make batch                    # results/expected.csv
+make reset
+make replay SPEED=0
+make detect
+make cep
+make cep PATTERN=dns_conn
+make compare                  # results/correctness.csv
+```
+
+`make compare` stáhne nálezy z Kafky a pro každý vzor vypíše precision a recall vůči dávce, dvěma způsoby:
+
+- **Přesná shoda:** stejný klient, cíl, port i časový interval. U oken se počítá každé okno zvlášť.
+- **Incidenty:** překrývající se nálezy téhož klienta, cíle a portu se spojí a stačí, když se překrývají s incidentem z dávky.
+
+Před porovnáním spusť každý vzor jen jednou, jinak se nálezy zdvojí (sloupec `dupl.`). Precision a recall měří shodu s dávkou, ne to, jestli je nález opravdu malware. To ověřují syntetické případy, které skript vyhodnotí zvlášť.
 
 ## Přehrávání
 
@@ -62,7 +88,9 @@ DNS dotaz na DGA doménu s následným TLS se ve skutečných záchytech nenaše
 | `make replay ARGS="--ooo-share 0.1 --ooo-max 5"` | 10 % událostí opozdí o 0 až 5 s |
 | `make replay ARGS="--late-share 0.05 --late-by 60"` | 5 % událostí opozdí o 60 s, tedy za watermark (10 s) |
 
-Zpoždění se počítá v čase záznamu a mění jen okamžik odeslání, ne `ts`. Náhoda je daná parametrem `--seed`. Na konci přehrávání dostane každá partition značku (`capture` = `end`), která posune watermark a uzavře poslední okna.
+Zpoždění se počítá v čase záznamu a mění jen okamžik odeslání, ne `ts`. Náhoda je daná parametrem `--seed`.
+
+Watermark ve Flinku je nejmenší čas přes všechny partitions, takže by ho zastavila každá, která zrovna nemá data. Replayer proto do všech partitions posílá každých 30 s času záznamu prázdnou zprávu (`capture` = `heartbeat`). Pohledy `conn_log`, `dns_log` a `ssl_log` ji odfiltrují. Častější řešení `table.exec.source.idle-timeout` se neosvědčilo. Při prvním měření v Kafce s ním vzoru dns_conn v SQL chybělo 5 z 31 nálezů, všechny z jedné partition. Nejspíš ji Flink při velké zátěži označil za nečinnou a její události zahodil jako pozdní.
 
 ## Formát zpráv
 
@@ -73,7 +101,9 @@ Zprávy jsou v JSON, klíčem je `orig_h`, `ts` je čas události v sekundách. 
 | `conn` | `ts`, `orig_h`, `resp_h`, `resp_p`, `proto`, `conn_state`, `orig_bytes` |
 | `dns` | `ts`, `orig_h`, `query`, `answers` |
 | `ssl` | `ts`, `orig_h`, `resp_h`, `server_name` |
-| `alerts` | `pattern`, `engine`, `client`, `server_ip`, `domain`, `score`, `dns_ts`, `conn_ts` |
+| `alerts` | `pattern`, `engine`, `client`, `target`, `port`, `domain`, `score`, `start_ts`, `end_ts` |
+
+V `alerts` znamená `score` podle vzoru počet cílů nebo portů (sken), variační koeficient (beaconing) nebo skóre DGA (DNS vzory). `start_ts` a `end_ts` jsou hranice okna, u DNS vzorů čas dotazu a spojení.
 
 ## Klasifikátor DGA
 
@@ -92,9 +122,11 @@ Omezení: domény složené ze skutečných slov (například rodina suppobox) m
 | Cesta | Obsah |
 | --- | --- |
 | `Makefile` | Příkazy pro přípravu dat, spuštění a vzory |
-| `replayer/` | Sloučení logů a jejich přehrání do Kafky |
+| `replayer/` | Sloučení logů, jejich přehrání do Kafky a porovnání nálezů |
 | `deploy/` | Docker Compose a obraz Flinku s konektorem pro Kafku |
 | `dga/` | Trénink klasifikátoru, model a jeho metriky |
+| `batch/` | Referenční dávka ve Sparku |
+| `results/` | Referenční nálezy a výsledky měření |
 | `flink-java/` | Funkce `dga_score` a vzor ve FlinkCEP |
 | `flink-sql/` | Definice tabulek a vzory v SQL |
 | `data/` | Záchyty a logy, mimo Git |

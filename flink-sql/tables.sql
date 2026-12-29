@@ -1,9 +1,12 @@
 -- Vstupní tabulky nad Kafkou. Schéma zpráv popisuje README.
 SET 'table.local-time-zone' = 'UTC';
-SET 'table.exec.source.idle-timeout' = '10 s';
+-- Záměrně bez table.exec.source.idle-timeout. Při velké zátěži může označit za nečinnou
+-- i partition, která data má, a její události se zahodí jako pozdní. Watermark
+-- místo toho posouvají heartbeaty z replayeru.
 
-CREATE TABLE conn_log (
+CREATE TABLE conn_raw (
   ts DOUBLE,
+  capture STRING,
   orig_h STRING,
   resp_h STRING,
   resp_p INT,
@@ -18,8 +21,9 @@ CREATE TABLE conn_log (
   'format' = 'json'
 );
 
-CREATE TABLE ssl_log (
+CREATE TABLE ssl_raw (
   ts DOUBLE,
+  capture STRING,
   orig_h STRING,
   resp_h STRING,
   server_name STRING,
@@ -33,8 +37,9 @@ CREATE TABLE ssl_log (
   'format' = 'json'
 );
 
-CREATE TABLE dns_log (
+CREATE TABLE dns_raw (
   ts DOUBLE,
+  capture STRING,
   orig_h STRING,
   query STRING,
   answers ARRAY<STRING>,
@@ -48,16 +53,22 @@ CREATE TABLE dns_log (
   'format' = 'json'
 );
 
--- Nálezy vzorů DNS -> spojení, z SQL i z FlinkCEP
+-- Skutečné události bez heartbeatů
+CREATE TEMPORARY VIEW conn_log AS SELECT * FROM conn_raw WHERE capture <> 'heartbeat';
+CREATE TEMPORARY VIEW ssl_log AS SELECT * FROM ssl_raw WHERE capture <> 'heartbeat';
+CREATE TEMPORARY VIEW dns_log AS SELECT * FROM dns_raw WHERE capture <> 'heartbeat';
+
+-- Nálezy všech vzorů, z SQL i z FlinkCEP. Význam sloupců podle vzoru popisuje README.
 CREATE TABLE alerts (
   `pattern` STRING,
   engine STRING,
   client STRING,
-  server_ip STRING,
+  target STRING,
+  port INT,
   domain STRING,
   score DOUBLE,
-  dns_ts DOUBLE,
-  conn_ts DOUBLE
+  start_ts DOUBLE,
+  end_ts DOUBLE
 ) WITH (
   'connector' = 'kafka',
   'topic' = 'alerts',

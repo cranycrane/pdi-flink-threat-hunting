@@ -26,7 +26,7 @@ FIELDS = {
 START = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
 LOCAL_NETS = [ipaddress.ip_network(n) for n in
               ("147.32.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
-# O kolik za poslední událostí leží koncová značka: nejdelší okno (1 h) s rezervou.
+# O kolik za poslední událostí leží závěrečný heartbeat: nejdelší okno (1 h) s rezervou.
 END_MARGIN = 2 * 3600
 # Syntetické události se přidávají počítači z běžného záchytu normal-20.
 SYNTHETIC_HOST = "10.120.2.15"
@@ -227,18 +227,35 @@ def send(args):
             except BufferError:
                 producer.poll(0.1)
 
+    partitions = [(t, p) for t in TOPICS for p in producer.list_topics(t, timeout=10).topics[t].partitions]
+
+    def heartbeat(ts):
+        """Pošle do každé partition prázdnou zprávu s daným časem.
+
+        Watermark je nejmenší čas přes všechny partitions. Bez heartbeatu by ho
+        zastavila každá, která zrovna nemá data.
+        """
+        for topic, partition in partitions:
+            value = {"ts": ts, "capture": "heartbeat", "orig_h": "0.0.0.0", "delay": 0}
+            value.update({"answers": []} if topic == "dns" else {"resp_h": "0.0.0.0"})
+            produce(topic, "heartbeat", value, partition=partition)
+
     plan = arrivals(events, args)
     first, last = plan[0][0], plan[-1][0]
     tempo = f"{args.speed:g}x" if args.speed else "nejvyšší rychlost"
     print(f"{len(plan)} událostí, {(last - first) / 3600:.1f} h záznamu, {tempo}", flush=True)
     began = shown = time.monotonic()
     counts = dict.fromkeys(TOPICS, 0)
+    next_beat = first + args.heartbeat
     for sent, (arrival, delay, event) in enumerate(plan):
         if args.speed:
             wait = began + (arrival - first) / args.speed - time.monotonic()
             while wait > 0:
                 producer.poll(min(wait, 0.5))
                 wait = began + (arrival - first) / args.speed - time.monotonic()
+        while next_beat <= arrival:
+            heartbeat(round(next_beat, 3))
+            next_beat += args.heartbeat
         topic = event["topic"]
         value = {k: v for k, v in event.items() if k != "topic"}
         value["delay"] = round(delay, 3)
@@ -251,16 +268,8 @@ def send(args):
     took = time.monotonic() - began
     producer.flush()
 
-    # Koncová značka v každé partition posune watermark, aby se zavřela poslední okna.
-    end = max(e["ts"] for e in events) + END_MARGIN
-    for topic in TOPICS:
-        for p in producer.list_topics(topic, timeout=10).topics[topic].partitions:
-            marker = {"ts": end, "capture": "end", "orig_h": "0.0.0.0", "delay": 0}
-            if topic == "dns":
-                marker["answers"] = []
-            else:
-                marker["resp_h"] = "0.0.0.0"
-            produce(topic, "end", marker, partition=p)
+    # Poslední heartbeat daleko za koncem zavře všechna otevřená okna.
+    heartbeat(max(e["ts"] for e in events) + END_MARGIN)
     undelivered = producer.flush(30)
     if failed or undelivered:
         raise SystemExit(f"Nedoručeno {len(failed) + undelivered} zpráv: {failed[:1]}")
@@ -329,6 +338,7 @@ def main():
     p.add_argument("--ooo-max", type=positive, default=5, help="jejich největší zpoždění v s času záznamu")
     p.add_argument("--late-share", type=share, default=0, help="podíl pozdních událostí")
     p.add_argument("--late-by", type=positive, default=60, help="jejich zpoždění v s času záznamu")
+    p.add_argument("--heartbeat", type=float, default=30, help="rozestup heartbeatů v s času záznamu")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--append", action="store_true", help="neptat se na prázdné topicy")
     p.set_defaults(run=send)
@@ -339,6 +349,8 @@ def main():
     p.set_defaults(run=reset)
 
     args = parser.parse_args()
+    if args.command == "send" and args.heartbeat <= 0:
+        parser.error("--heartbeat musí být kladný")
     if args.command == "send" and args.ooo_share + args.late_share > 1:
         parser.error("--ooo-share a --late-share dají dohromady víc než 1")
     args.run(args)

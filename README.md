@@ -6,7 +6,8 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 
 - [ ] Nasazení: Kafka, JobManager, dva TaskManagery (připraveno, zbývá ověřit)
 - [x] První verze vzorů ve Flink SQL
-- [ ] Stažení dat a generování Zeek logů
+- [x] Stažení dat a generování Zeek logů (`make data`)
+- [ ] Druhý běžný záchyt
 - [ ] Replayer do Kafky
 - [ ] DGA klasifikátor a skórovací úloha
 - [ ] DNS→TLS ve FlinkCEP (Java)
@@ -47,10 +48,29 @@ Replayer převádí Zeek záznamy na JSON s těmito poli. Klíčem zprávy je `o
 
 | Cesta | Obsah |
 | --- | --- |
+| `Makefile` | Stažení dat a generování Zeek logů |
 | `deploy/` | Docker Compose a obraz Flinku s konektorem pro Kafku |
 | `flink-sql/` | Definice tabulek a vzory v SQL |
 | `data/` | Záchyty a logy, mimo Git |
 
 ## Data
 
-Záchyty obsahují skutečný malware. Zpracovávej je jen v kontejneru nebo virtuálním stroji a necommituj je.
+Záchyty se do Gitu neukládají. Stáhne je a Zeekem zpracuje jeden příkaz (asi 650 MB, potřebuje `make`, `curl` a Docker):
+
+```sh
+make data
+```
+
+Záchyty skončí v `data/`, logy v `data/zeek/`. Hotové soubory se znovu nestahují.
+
+| Logy v `data/zeek/` | Zdroj | Obsah | Staženo |
+| --- | --- | --- | --- |
+| `1` | [CTU-13, scénář 1](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-42/) | Neris: beaconing, spam | 2026-12-29 |
+| `5` | [CTU-13, scénář 5](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-46/) | Podezřelé domény, HTTP | 2026-12-29 |
+| `8` | [CTU-13, scénář 8](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-49/) | Qvod: skenování portu 135, beaconing | 2026-12-29 |
+| `12` | [CTU-13, scénář 12](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-53/) | Pravidelná spojení | 2026-12-29 |
+| `normal-20` | [CTU-Normal-20](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Normal-20/) | Běžný provoz z Windows, hodně HTTPS | 2026-12-29 |
+
+Časy v `normal-20` začínají u nuly (rok 1970), proto se při slučování záchytů posouvají o konstantu.
+
+Záchyty obsahují skutečný provoz malwaru. Zpracovávej je jen v kontejneru nebo virtuálním stroji a necommituj je.

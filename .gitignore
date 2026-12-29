@@ -1,0 +1,29 @@
+# Data a záchyty se necommitují (jen skripty na jejich stažení)
+/data/
+*.pcap
+*.pcapng
+*.cap
+*.biargus
+*.binetflow
+*.tar.bz2
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Java
+target/
+*.class
+
+# Spark / Flink lokální běh
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Prostředí a editor
+.env
+.idea/
+.vscode/
+.DS_Store

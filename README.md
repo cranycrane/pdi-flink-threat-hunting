@@ -9,14 +9,15 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 - [x] Stažení dat a generování Zeek logů (`make data`)
 - [ ] Druhý běžný záchyt
 - [x] Replayer do Kafky
-- [ ] DGA klasifikátor a skórovací úloha
+- [ ] DGA klasifikátor (`make model`)
+- [ ] Skórování DNS dotazů ve Flinku
 - [ ] DNS→TLS ve FlinkCEP (Java)
 - [ ] Referenční dávka ve Sparku a porovnání
 - [ ] Experimenty a grafy
 
 ## Spuštění
 
-Potřebuješ `make`, `curl` a Docker s Compose. `make help` vypíše všechny příkazy.
+Potřebuješ `make`, `curl`, `unzip` a Docker s Compose. `make help` vypíše všechny příkazy.
 
 ```sh
 make data     # stáhne záchyty a vygeneruje Zeek logy
@@ -64,6 +65,18 @@ Zprávy jsou v JSON, klíčem je `orig_h`, `ts` je čas události v sekundách. 
 | `ssl` | `ts`, `orig_h`, `resp_h`, `server_name` |
 | `dns-scored` | pole z `dns` a `score` |
 
+## Klasifikátor DGA
+
+Logistická regrese nad dvojicemi a trojicemi znaků, doplněná o délku jména. Hodnotí jen registrovatelnou část domény bez koncovky, takže náhodné subdomény CDN nevadí. Doména se skóre nad 0,9 je podezřelá.
+
+```sh
+make model
+```
+
+Příkaz stáhne data v pevných verzích (Tranco z 2026-12-27, [ukázkové domény DGA](https://github.com/baderj/domain_generation_algorithms) z konkrétního commitu) a zapíše `dga/model.json` a `dga/metrics.json`. Čtvrtina rodin DGA se používá jen k testu a měří úspěšnost na neznámém malwaru. Varianta n-gramů byla vybraná podle stejného testu na menších datech, výsledky proto mohou být mírně optimistické.
+
+Omezení: domény složené ze skutečných slov (například rodina suppobox) model nepozná. Stejně tak náhodná jména pod dynamickým DNS, protože se hodnotí jen jméno poskytovatele.
+
 ## Struktura
 
 | Cesta | Obsah |
@@ -71,12 +84,13 @@ Zprávy jsou v JSON, klíčem je `orig_h`, `ts` je čas události v sekundách. 
 | `Makefile` | Stažení dat a generování Zeek logů |
 | `replayer/` | Sloučení logů a jejich přehrání do Kafky |
 | `deploy/` | Docker Compose a obraz Flinku s konektorem pro Kafku |
+| `dga/` | Trénink klasifikátoru, model a jeho metriky |
 | `flink-sql/` | Definice tabulek a vzory v SQL |
 | `data/` | Záchyty a logy, mimo Git |
 
 ## Data
 
-Záchyty se do Gitu neukládají. Stáhne je a Zeekem zpracuje jeden příkaz (asi 650 MB, potřebuje `make`, `curl` a Docker):
+Záchyty se do Gitu neukládají. Stáhne je a Zeekem zpracuje jeden příkaz (asi 650 MB, potřebuje `make`, `curl`, `unzip` a Docker):
 
 ```sh
 make data
@@ -90,8 +104,11 @@ Záchyty skončí v `data/`, logy v `data/zeek/`. Hotové soubory se znovu nesta
 | `5` | [CTU-13, scénář 5](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-46/) | Podezřelé domény, HTTP | 2026-12-29 |
 | `8` | [CTU-13, scénář 8](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-49/) | Qvod: skenování portu 135, beaconing | 2026-12-29 |
 | `12` | [CTU-13, scénář 12](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-53/) | Pravidelná spojení | 2026-12-29 |
+| `zloader-1` | [malware-traffic-analysis.net, 2020-06-09](https://www.malware-traffic-analysis.net/2020/06/09/index.html) | ZLoader: spojení na DGA doménu, HTTP | 2026-12-29 |
 | `normal-20` | [CTU-Normal-20](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Normal-20/) | Běžný provoz z Windows, hodně HTTPS | 2026-12-29 |
 
 Časy v `normal-20` začínají u nuly (rok 1970), proto se při slučování záchytů posouvají o konstantu.
+
+Domény ZLoaderu se nepoužívají při tréninku klasifikátoru, aby na nich šla poctivě ověřit detekce.
 
 Záchyty obsahují skutečný provoz malwaru. Zpracovávej je jen v kontejneru nebo virtuálním stroji a necommituj je.

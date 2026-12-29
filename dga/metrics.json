@@ -1,0 +1,267 @@
+{
+  "source": "Tranco X8LJN (2026-12-27), baderj 08700d0da1e2d9085e52d6fa4ade727580bd82ce",
+  "threshold": 0.9,
+  "benign_test_domains": 20000,
+  "false_positive_rate": 0.0034,
+  "known_families": {
+    "domains": 4322,
+    "roc_auc": 0.9903,
+    "accuracy": 0.9523,
+    "precision": 0.9794,
+    "recall": 0.7473
+  },
+  "unseen_families": {
+    "domains": 11790,
+    "roc_auc": 0.9043,
+    "accuracy": 0.8025,
+    "precision": 0.988,
+    "recall": 0.4734
+  },
+  "recall_by_family": {
+    "suppobox": {
+      "recall": 0.0,
+      "domains": 254,
+      "unseen": true
+    },
+    "nymaim2": {
+      "recall": 0.001,
+      "domains": 704,
+      "unseen": true
+    },
+    "qsnatch": {
+      "recall": 0.015,
+      "domains": 2000,
+      "unseen": true
+    },
+    "charbot": {
+      "recall": 0.025,
+      "domains": 1000,
+      "unseen": true
+    },
+    "darkwatchman": {
+      "recall": 0.042,
+      "domains": 24,
+      "unseen": false
+    },
+    "dmsniff": {
+      "recall": 0.071,
+      "domains": 70,
+      "unseen": true
+    },
+    "proslikefan": {
+      "recall": 0.1,
+      "domains": 20,
+      "unseen": false
+    },
+    "simda": {
+      "recall": 0.133,
+      "domains": 1000,
+      "unseen": true
+    },
+    "m0yv": {
+      "recall": 0.148,
+      "domains": 128,
+      "unseen": true
+    },
+    "unnamed_javascript_dga": {
+      "recall": 0.167,
+      "domains": 6,
+      "unseen": false
+    },
+    "neksminer": {
+      "recall": 0.176,
+      "domains": 17,
+      "unseen": false
+    },
+    "nymaim": {
+      "recall": 0.269,
+      "domains": 26,
+      "unseen": false
+    },
+    "vawtrak": {
+      "recall": 0.3,
+      "domains": 20,
+      "unseen": false
+    },
+    "pitou": {
+      "recall": 0.375,
+      "domains": 56,
+      "unseen": false
+    },
+    "tempedreve": {
+      "recall": 0.403,
+      "domains": 350,
+      "unseen": false
+    },
+    "preved": {
+      "recall": 0.404,
+      "domains": 2000,
+      "unseen": true
+    },
+    "free-pascal-miner": {
+      "recall": 0.423,
+      "domains": 26,
+      "unseen": false
+    },
+    "mydoom": {
+      "recall": 0.45,
+      "domains": 20,
+      "unseen": false
+    },
+    "pushdo": {
+      "recall": 0.467,
+      "domains": 270,
+      "unseen": false
+    },
+    "kraken": {
+      "recall": 0.49,
+      "domains": 149,
+      "unseen": false
+    },
+    "bailigong": {
+      "recall": 0.5,
+      "domains": 6,
+      "unseen": false
+    },
+    "reconyc": {
+      "recall": 0.5,
+      "domains": 20,
+      "unseen": false
+    },
+    "bumblebee": {
+      "recall": 0.6,
+      "domains": 100,
+      "unseen": true
+    },
+    "ngioweb": {
+      "recall": 0.6,
+      "domains": 205,
+      "unseen": false
+    },
+    "ramnit": {
+      "recall": 0.65,
+      "domains": 20,
+      "unseen": false
+    },
+    "pykspa": {
+      "recall": 0.745,
+      "domains": 400,
+      "unseen": false
+    },
+    "necurs": {
+      "recall": 0.752,
+      "domains": 399,
+      "unseen": false
+    },
+    "fosniw": {
+      "recall": 0.756,
+      "domains": 41,
+      "unseen": false
+    },
+    "fobber": {
+      "recall": 0.775,
+      "domains": 120,
+      "unseen": false
+    },
+    "shiotob": {
+      "recall": 0.78,
+      "domains": 400,
+      "unseen": false
+    },
+    "qadars": {
+      "recall": 0.825,
+      "domains": 40,
+      "unseen": false
+    },
+    "cvmega": {
+      "recall": 0.833,
+      "domains": 6,
+      "unseen": false
+    },
+    "dircrypt": {
+      "recall": 0.833,
+      "domains": 6,
+      "unseen": false
+    },
+    "qakbot": {
+      "recall": 0.858,
+      "domains": 400,
+      "unseen": false
+    },
+    "padcrypt": {
+      "recall": 0.875,
+      "domains": 24,
+      "unseen": true
+    },
+    "ranbyus": {
+      "recall": 0.875,
+      "domains": 16,
+      "unseen": false
+    },
+    "tinba": {
+      "recall": 0.905,
+      "domains": 21,
+      "unseen": false
+    },
+    "monerodownloader": {
+      "recall": 0.91,
+      "domains": 100,
+      "unseen": false
+    },
+    "tufik": {
+      "recall": 0.945,
+      "domains": 510,
+      "unseen": true
+    },
+    "chinad": {
+      "recall": 0.962,
+      "domains": 52,
+      "unseen": false
+    },
+    "zloader": {
+      "recall": 0.999,
+      "domains": 2000,
+      "unseen": true
+    },
+    "azerty-bot": {
+      "recall": 1.0,
+      "domains": 239,
+      "unseen": false
+    },
+    "banjori": {
+      "recall": 1.0,
+      "domains": 200,
+      "unseen": false
+    },
+    "chihi": {
+      "recall": 1.0,
+      "domains": 20,
+      "unseen": false
+    },
+    "darkcracks": {
+      "recall": 1.0,
+      "domains": 7,
+      "unseen": false
+    },
+    "gutenberg": {
+      "recall": 1.0,
+      "domains": 400,
+      "unseen": false
+    },
+    "mcstorm": {
+      "recall": 1.0,
+      "domains": 20,
+      "unseen": false
+    },
+    "murofet": {
+      "recall": 1.0,
+      "domains": 2000,
+      "unseen": true
+    },
+    "newgoz": {
+      "recall": 1.0,
+      "domains": 200,
+      "unseen": false
+    }
+  }
+}

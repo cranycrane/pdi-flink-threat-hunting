@@ -1,12 +1,18 @@
 # Příprava dat, spuštění clusteru a přehrání logů do Kafky.
 #   make help    přehled cílů
-# Potřebuje: make, curl, Docker. Hotové soubory se znovu nevytvářejí.
+# Potřebuje: make, curl, unzip, Docker. Hotové soubory se znovu nevytvářejí.
 
 BASE_URL   := https://mcfp.felk.cvut.cz/publicDatasets
 ZEEK_IMAGE ?= zeek/zeek:9.0.2
 COMPOSE    := docker compose -f deploy/docker-compose.yml
 REPLAYER    = $(COMPOSE) run --rm --build
 EVENTS     := data/replay/events.jsonl
+
+# Trénovací data klasifikátoru: seznam Tranco z pevného dne a commit repozitáře DGA
+TRANCO_DATE := 2026-12-27
+DGA_COMMIT  := 08700d0da1e2d9085e52d6fa4ade727580bd82ce
+TRANCO      := data/dga/tranco-$(TRANCO_DATE)
+DGA_REPO    := data/dga/dga-$(DGA_COMMIT).tar.gz
 
 # Přehrávání: make replay SPEED=0 ARGS="--late-share 0.05 --late-by 60"
 SPEED      ?= 100
@@ -15,7 +21,17 @@ SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || 
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek up down events reset replay
+.PHONY: help data pcap zeek up down events reset replay model
+
+# $(call zeek,složka logů,cesta k záchytu)
+define zeek
+data/zeek/$(1)/conn.log: $(2)
+	@mkdir -p $$(@D)
+	@rm -f $$(@D)/*.log
+	docker run --rm --user "$$$$(id -u):$$$$(id -g)" \
+	  -v "$(CURDIR)/data:/data" -w /data/zeek/$(1) $(ZEEK_IMAGE) \
+	  zeek -C -r /$(2) LogAscii::use_json=T
+endef
 
 # $(call zachyt,složka záchytu,složka logů,soubor,složka na serveru,SHA-256)
 define zachyt
@@ -30,13 +46,20 @@ data/$(1)/$(3):
 	 else echo "Bez kontrolního součtu: $$@"; fi
 	@mv $$@.part $$@
 
-data/zeek/$(2)/conn.log: data/$(1)/$(3)
-	@mkdir -p $$(@D)
-	@rm -f $$(@D)/*.log
-	docker run --rm --user "$$$$(id -u):$$$$(id -g)" \
-	  -v "$(CURDIR)/data:/data" -w /data/zeek/$(2) $(ZEEK_IMAGE) \
-	  zeek -C -r /data/$(1)/$(3) LogAscii::use_json=T
+$(call zeek,$(2),data/$(1)/$(3))
 endef
+
+# ZLoader z malware-traffic-analysis.net, archiv na tom webu má heslo infected_RRRRMMDD
+MTA_URL      := https://www.malware-traffic-analysis.net/2020/06/09
+ZLOADER      := data/zloader/1/2020-06-09-ZLoader-infection-traffic.pcap
+ZLOADER_HASH := 793ea427a54f87c55fba5eb1c0ce39559c48f38f7a5e8b74759c0d160b5d0252
+$(ZLOADER):
+	@mkdir -p $(@D)
+	curl -fL --retry 3 -o $(@D)/archiv.zip $(MTA_URL)/$(@F).zip
+	unzip -o -j -P infected_20200609 $(@D)/archiv.zip $(@F) -d $(@D)
+	@echo "$(ZLOADER_HASH)  $@" | $(SHA256) -c -
+	@touch $@
+$(eval $(call zeek,zloader-1,$(ZLOADER)))
 
 # Škodlivé: scénáře 1, 5, 8 a 12 z CTU-13
 $(eval $(call zachyt,ctu13/1,1,botnet-capture-20110810-neris.pcap,CTU-Malware-Capture-Botnet-42,b89cd5931f62d87ceff266568c97c6e36e56dd0330813cacadbc14a6c5576a36))
@@ -45,6 +68,9 @@ $(eval $(call zachyt,ctu13/8,8,botnet-capture-20110816-qvod.pcap,CTU-Malware-Cap
 $(eval $(call zachyt,ctu13/12,12,botnet-capture-20110819-bot.pcap,CTU-Malware-Capture-Botnet-53,4c66deefb4530435c0c90de186c9350fa8b1ab8c3b8e6606c493e971796eaa9c))
 # Běžný provoz
 $(eval $(call zachyt,normal/20,normal-20,2017-04-30_win-normal.pcap,CTU-Normal-20,c78a00728f115ab8fc495fd395894c43fd90cb61054eb9ef4f2d024658d5ffc5))
+PCAPS    += $(ZLOADER)
+LOGS     += data/zeek/zloader-1/conn.log
+CAPTURES += zloader-1
 
 help:
 	@echo "make data   stáhne záchyty a vygeneruje Zeek logy"
@@ -55,6 +81,7 @@ help:
 	@echo "make events sloučí logy do $(EVENTS)"
 	@echo "make replay přehraje události do Kafky (SPEED=100, ARGS=...)"
 	@echo "make reset  vyprázdní topicy před dalším přehráním"
+	@echo "make model  natrénuje klasifikátor DGA (hotový model je v Gitu)"
 
 data: zeek
 pcap: $(PCAPS)
@@ -73,3 +100,19 @@ reset:
 	$(REPLAYER) replayer reset
 replay: $(EVENTS)
 	$(REPLAYER) replayer send --speed $(SPEED) $(ARGS)
+
+$(TRANCO):
+	@mkdir -p $(@D)
+	curl -fL --retry 3 -o $@.id "https://tranco-list.eu/daily_list_id?date=$(TRANCO_DATE)&subdomains=false"
+	curl -fL --retry 3 -o $@.part "https://tranco-list.eu/download_daily/$$(cat $@.id)" || \
+	  curl -fL --retry 3 -o $@.part "https://tranco-list.eu/download/$$(cat $@.id)/1000000"
+	@mv $@.part $@
+$(DGA_REPO):
+	@mkdir -p $(@D)
+	curl -fL --retry 3 -o $@.part https://github.com/baderj/domain_generation_algorithms/archive/$(DGA_COMMIT).tar.gz
+	@mv $@.part $@
+model: $(TRANCO) $(DGA_REPO)
+	docker build -t pdi-dga dga
+	docker run --rm --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/data/dga:/data:ro" -v "$(CURDIR)/dga:/out" \
+	  pdi-dga --tranco /data/$(notdir $(TRANCO)) --dga /data/$(notdir $(DGA_REPO)) --out /out \
+	  --source "Tranco $$(cat $(TRANCO).id) ($(TRANCO_DATE)), baderj $(DGA_COMMIT)"

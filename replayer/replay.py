@@ -35,8 +35,8 @@ class IpMap:
 
     def __init__(self, capture):
         self.capture = capture
-        number = int(capture.rsplit("-", 1)[-1])
-        self.octet = number + 100 if capture.startswith("normal-") else number
+        kind, _, number = capture.rpartition("-")
+        self.octet = {"": 0, "normal": 100, "zloader": 200}[kind] + int(number)
         if not 0 <= self.octet <= 255:
             raise ValueError(f"Z názvu záchytu {capture} nejde odvodit síť 10.x")
         self.seen = {}

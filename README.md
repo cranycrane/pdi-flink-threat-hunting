@@ -85,6 +85,7 @@ Mění se podíl zpřeházených a pozdních událostí a to, jak dlouho na ně 
 
 - Přehrávají se první 2 hodiny záznamu 100× zrychleně. Přerušené měření po novém spuštění pokračuje.
 - Zpoždění nálezu je v čase záznamu: od konce okna, u DNS vzorů od spojení, do zápisu do Kafky. Režie Flinku se zrychlením násobí, 10 ms skutečného času je v grafu 1 s.
+- Docker na Macu za běhu srovnává systémové hodiny. Měření s tím počítá a posun vypíše u každého běhu.
 - Flink proto při měření posouvá watermark a odesílá data každých 5 ms místo výchozích 200 a 100 ms.
 
 Před měřením (a po každém restartu Flinku) proběhne zahřívací běh, který se nezapočítává: čerstvě spuštěný Flink je pomalejší a zkreslil by zpoždění.

@@ -1,4 +1,4 @@
-datum: 2026-12-29 22:32
+datum: 2026-12-30 20:31
 systém: Darwin 25.4.0 arm64
 docker: 29.2.1, 4 CPU, 8307822592 B paměti
 záznam: prvních 2 h, zrychlení 100x, pozdní události o 60 s, zpřeházené o 0 až 5 s

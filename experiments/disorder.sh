@@ -69,8 +69,8 @@ for repeat in "${REPEATS[@]}"; do
     for condition in "${CONDITIONS[@]}"; do
       read -r ooo late <<< "$condition"
       number=$((number + 1))
-      key="$(awk -v a="$ooo" -v b="$late" 'BEGIN { printf "%.6g,%.6g", a, b }'),$watermark,$repeat,"
-      if [ -f "results/$OUT" ] && sed 's/\.0,/,/g' "results/$OUT" | grep -qF "$key"; then
+      key="$ooo,$late,$watermark,$repeat,"
+      if [ -f "results/$OUT" ] && sed 's/\.0,/,/g' "results/$OUT" | grep -F "$key" >/dev/null; then
         echo "[$number/$total] hotovo dříve"
         continue
       fi

@@ -91,6 +91,7 @@ def run(args):
     time.sleep(2)  # zdroje se ještě připojují ke Kafce
 
     clock = replay.send(args)
+    print(f"Posun systémových hodin během přehrávání: {replay.clock_shift(clock, args.speed) * 1000:.0f} ms")
     alerts = compare.fetch(args.bootstrap, args.idle)
     if not check_running(args):
         raise SystemExit("Úloha během měření spadla, běh neplatí")
@@ -103,7 +104,7 @@ def run(args):
         key = row["pattern"], row["engine"], compare.place_and_interval(row)
         if key not in seen:
             seen.add(key)
-            recorded = clock["first"] + (written - clock["wall"]) * args.speed
+            recorded = replay.recorded_time(clock, written, args.speed)
             delays[key[:2]].append(recorded - float(row["end_ts"]))
 
     lines = []

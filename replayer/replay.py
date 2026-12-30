@@ -191,8 +191,24 @@ def message_count(consumer, topic):
     return total
 
 
+def recorded_time(clock, written, speed):
+    """Převede systémový čas zápisu do Kafky na čas záznamu.
+
+    Docker na Macu za běhu srovnává systémové hodiny. Setina sekundy je při 100x sekunda
+    záznamu, proto se počítá od posledního známého bodu, ne od začátku přehrávání.
+    """
+    wall, recorded = next((c for c in reversed(clock) if c[0] <= written), clock[0])
+    return recorded + (written - wall) * speed
+
+
+def clock_shift(clock, speed):
+    """O kolik sekund se systémové hodiny během přehrávání nejvíc rozešly se skutečností."""
+    (wall, recorded), *_ = clock
+    return max((w - wall - (r - recorded) / speed for w, r in clock), key=abs)
+
+
 def send(args):
-    """Vrátí skutečný čas začátku a čas záznamu, který mu odpovídá."""
+    """Vrátí průběžné dvojice (systémový čas, čas záznamu), viz recorded_time."""
     from confluent_kafka import Consumer, Producer
 
     with args.events.open(encoding="utf-8") as f:
@@ -250,8 +266,8 @@ def send(args):
     # První zpráva čeká na navázání spojení. Pošle se předem, ať nezkreslí začátek měření.
     heartbeat(first)
     producer.flush()
-    wall = time.time()
     began = shown = time.monotonic()
+    clock = [(time.time(), first)]
     counts = dict.fromkeys(TOPICS, 0)
     next_beat = first + args.heartbeat
     for sent, (arrival, delay, event) in enumerate(plan):
@@ -263,6 +279,7 @@ def send(args):
         while next_beat <= arrival:
             heartbeat(round(next_beat, 3))
             next_beat += args.heartbeat
+            clock.append((time.time(), first + (time.monotonic() - began) * args.speed))
         topic = event["topic"]
         value = {k: v for k, v in event.items() if k != "topic"}
         value["delay"] = round(delay, 3)
@@ -281,7 +298,7 @@ def send(args):
     if failed or undelivered:
         raise SystemExit(f"Nedoručeno {len(failed) + undelivered} zpráv: {failed[:1]}")
     print(f"Hotovo za {took:.1f} s: " + ", ".join(f"{t} {n}" for t, n in counts.items()), flush=True)
-    return {"wall": wall, "first": first}
+    return clock
 
 
 def reset(args):

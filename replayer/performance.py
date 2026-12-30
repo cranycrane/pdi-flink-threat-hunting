@@ -1,0 +1,268 @@
+"""Jeden běh experimentu s výkonem; spouští ho experiments/performance.sh.
+
+  load    naplní topicy daty pro měření propustnosti
+  cancel  zruší běžící úlohy, data v topicích nechá
+  max     počká, až úloha zpracuje celé topicy, a spočítá propustnost
+  rate    posílá události stálou rychlostí a měří latenci nálezů
+
+Provoz se namnoží: každá kopie jsou stejné události od jiných klientů (10.1.84.165-7).
+Kopie se navzájem neovlivňují, takže každá má mít stejné nálezy jako původní záznam.
+"""
+import argparse
+import bisect
+import csv
+import json
+import statistics
+import time
+import urllib.error
+from collections import defaultdict
+from pathlib import Path
+
+import compare
+import experiment
+import replay
+
+TOPICS = {"scan_horizontal": ("conn",), "beaconing": ("conn",),
+          "dns_tls": ("dns", "ssl"), "dns_conn": ("dns", "conn")}
+MARK = "\x00"  # místo v předpřipravené zprávě, kam se doplní číslo kopie
+
+
+def base_events(args, topics):
+    """[(čas, topic, klient, zpráva rozdělená v místě pro číslo kopie)]"""
+    events = []
+    with args.events.open(encoding="utf-8") as f:
+        for line in f:
+            e = json.loads(line)
+            if e["topic"] not in topics or e["ts"] >= replay.START + args.hours * 3600:
+                continue
+            topic, client = e.pop("topic"), e["orig_h"]
+            e.update(orig_h=client + MARK, delay=0)
+            before, after = json.dumps(e, ensure_ascii=False).split(json.dumps(MARK)[1:-1])
+            events.append((e["ts"], topic, client, before.encode(), after.encode()))
+    return sorted(events, key=lambda e: e[0])
+
+
+def send(args, topics, copies, rate=0):
+    """Pošle namnožené události. Vrátí [(čas záznamu, skutečný čas, posláno událostí)] po heartbeatech."""
+    from confluent_kafka import Producer
+
+    failed = []
+    producer = Producer({"bootstrap.servers": args.bootstrap, "enable.idempotence": True, "linger.ms": 5,
+                         "compression.type": "lz4", "delivery.report.only.error": True,
+                         "queue.buffering.max.messages": 500000,
+                         "on_delivery": lambda error, _: failed.append(error)})
+    partitions = [(t, p) for t in topics for p in producer.list_topics(t, timeout=10).topics[t].partitions]
+
+    def produce(topic, key, value, **kwargs):
+        while True:
+            try:
+                return producer.produce(topic, key=key, value=value, **kwargs)
+            except BufferError:
+                producer.poll(0.05)
+
+    def heartbeat(ts):
+        for topic, partition in partitions:
+            value = {"ts": ts, "capture": "heartbeat", "orig_h": "0.0.0.0", "delay": 0}
+            value.update({"answers": []} if topic == "dns" else {"resp_h": "0.0.0.0"})
+            produce(topic, "heartbeat", json.dumps(value), partition=partition)
+
+    events = base_events(args, topics)
+    suffixes = [f"-{c}" for c in range(copies)]
+    heartbeat(events[0][0])
+    producer.flush()
+    began = shown = time.monotonic()
+    beats, sent, next_beat = [(events[0][0], time.time(), 0)], 0, events[0][0] + args.heartbeat
+    for ts, topic, client, before, after in events:
+        while next_beat <= ts:
+            heartbeat(round(next_beat, 3))
+            beats.append((round(next_beat, 3), time.time(), sent))
+            next_beat += args.heartbeat
+        for suffix in suffixes:
+            produce(topic, client + suffix, before + suffix.encode() + after)
+        sent += copies
+        producer.poll(0)
+        while rate and (wait := began + sent / rate - time.monotonic()) > 0:
+            producer.poll(wait)
+        if time.monotonic() - shown >= 10:
+            shown = time.monotonic()
+            print(f"  posláno {sent}/{len(events) * copies}", flush=True)
+    took = time.monotonic() - began
+    # Závěrečný heartbeat zavře všechna okna.
+    heartbeat(events[-1][0] + replay.END_MARGIN)
+    if producer.flush(60) or failed:
+        raise SystemExit(f"Zprávy se nepodařilo doručit: {failed[:1]}")
+    print(f"Posláno {sent} událostí ({copies} kopií) za {took:.1f} s, {sent / took:.0f}/s", flush=True)
+    return beats, sent / took
+
+
+def expected_alerts(args):
+    """Nálezy dávky pro každou kopii provozu."""
+    result = defaultdict(list)
+    for (client, target, port), intervals in compare.read(args.expected).get((args.pattern, ""), {}).items():
+        for copy in range(args.copies):
+            result[f"{client}-{copy}", target, port] = intervals
+    return result
+
+
+def read_alerts(args, enough=0, idle=0.0):
+    """Nálezy zapsané po začátku běhu jako (nález, čas zápisu do Kafky).
+
+    Bez enough přečte, co v topicu je; jinak čeká, až jich bude dost nebo idle sekund žádný nepřijde.
+    """
+    from confluent_kafka import Consumer, TopicPartition
+
+    since = int(float(experiment.STARTED.read_text()) * 1000)
+    consumer = Consumer({"bootstrap.servers": args.bootstrap, "group.id": "performance",
+                         "enable.auto.commit": False, "enable.partition.eof": False})
+    parts = consumer.list_topics("alerts", timeout=10).topics["alerts"].partitions
+    ends = {p: consumer.get_watermark_offsets(TopicPartition("alerts", p), timeout=10)[1] for p in parts}
+    starts = consumer.offsets_for_times([TopicPartition("alerts", p, since) for p in parts], timeout=10)
+    position = {t.partition: t.offset if t.offset >= 0 else ends[t.partition] for t in starts}
+    consumer.assign([TopicPartition("alerts", p, o) for p, o in position.items()])
+    rows, last = [], time.monotonic()
+    while (len(rows) < enough and time.monotonic() - last < idle) if enough else \
+            any(position[p] < ends[p] for p in parts):
+        message = consumer.poll(1)
+        if message is None:
+            if not enough and time.monotonic() - last > 30:
+                raise SystemExit("Nálezy se nepodařilo přečíst")
+            continue
+        if message.error():
+            raise SystemExit(message.error())
+        position[message.partition()] = message.offset() + 1
+        rows.append((json.loads(message.value()), message.timestamp()[1] / 1000))
+        last = time.monotonic()
+    consumer.close()
+    return rows
+
+
+def check(args, alerts):
+    result = compare.compare(expected_alerts(args),
+                             compare.group(r for r, _ in alerts).get((args.pattern, args.engine), {}))
+    return {k: result[k] for k in ("expected", "found", "duplicates", "recall", "precision")}
+
+
+def append(args, row):
+    new = not args.out.exists()
+    with args.out.open("a", newline="", encoding="utf-8") as f:
+        out = csv.DictWriter(f, row)
+        if new:
+            out.writeheader()
+        out.writerow(row)
+    compare.give_to_owner(args.out)
+
+
+def load(args):
+    experiment.clean(args)
+    send(args, replay.TOPICS, args.copies)
+
+
+def cancel(args):
+    experiment.wait_for_cluster(args)
+    experiment.cancel_jobs(args)
+    experiment.STARTED.write_text(str(time.time()))
+
+
+def current_job(args):
+    since = float(experiment.STARTED.read_text())
+    found = [j for j in experiment.jobs(args) if j["start-time"] / 1000 > since]
+    if len(found) != 1:
+        raise SystemExit(f"Místo jedné úlohy běží {len(found)}")
+    job = experiment.flink(args, f"/jobs/{found[0]['jid']}")
+    if job["state"] in ("FAILED", "FAILING", "RESTARTING", "CANCELED") or job["timestamps"].get("RESTARTING"):
+        entries = experiment.flink(args, f"/jobs/{job['jid']}/exceptions")["exceptionHistory"]["entries"]
+        raise SystemExit(f"Úloha selhala:\n{entries[0]['stacktrace'][:1500] if entries else job['state']}")
+    return job
+
+
+def measure_max(args):
+    deadline = time.monotonic() + args.timeout
+    while (job := current_job(args))["state"] != "FINISHED":
+        if time.monotonic() > deadline:
+            raise SystemExit(f"Úloha neskončila do {args.timeout:g} s")
+        time.sleep(0.5)
+    seconds = (job["timestamps"]["FINISHED"] - job["timestamps"]["RUNNING"]) / 1000
+    events = len(base_events(args, TOPICS[args.pattern])) * args.copies
+    result = check(args, read_alerts(args))
+    append(args, {"pattern": args.pattern, "engine": args.engine, "parallelism": args.parallelism,
+                  "repeat": args.repeat, "events": events, "seconds": round(seconds, 3),
+                  "throughput": round(events / seconds), **result})
+    print(f"  {events} událostí za {seconds:.1f} s = {events / seconds:.0f}/s, recall {result['recall']:.1%}")
+
+
+def measure_rate(args):
+    while current_job(args)["state"] != "RUNNING" or not experiment.check_running(args):
+        time.sleep(0.5)
+    time.sleep(2)  # zdroje se ještě připojují ke Kafce
+    topics = TOPICS[args.pattern]
+    args.copies = max(1, round(args.rate * args.seconds / len(base_events(args, topics))))
+    beats, sent_rate = send(args, topics, args.copies, args.rate)
+    want = sum(len(v) for v in expected_alerts(args).values())
+    alerts = read_alerts(args, want, idle=20)
+    current_job(args)
+
+    # Nález může vzniknout, až watermark dojde na jeho konec, tedy s prvním heartbeatem
+    # aspoň o args.watermark později. Od jeho odeslání se počítá latence.
+    times = [b[0] for b in beats]
+    latencies, last = [], (0.0, 0)
+    for row, written in alerts:
+        i = bisect.bisect_left(times, float(row["end_ts"]) + args.watermark)
+        if i == len(beats):
+            continue  # vznikl až závěrečným heartbeatem
+        last = max(last, (written, beats[i][2]))
+        if beats[i][1] - beats[0][1] >= args.skip:
+            latencies.append((written - beats[i][1]) * 1000)
+    if not latencies:
+        raise SystemExit(f"Není z čeho počítat latenci, nálezů přišlo {len(alerts)}")
+    latencies.sort()
+    result = check(args, alerts)
+    row = {"pattern": args.pattern, "engine": args.engine, "parallelism": args.parallelism,
+           "rate": args.rate, "repeat": args.repeat, "sent_rate": round(sent_rate),
+           "throughput": round(last[1] / (last[0] - beats[0][1])),
+           "latency_median": round(statistics.median(latencies), 1),
+           "latency_p95": round(latencies[int(0.95 * (len(latencies) - 1))], 1),
+           "measured_alerts": len(latencies), **result}
+    append(args, row)
+    print(f"  posíláno {row['sent_rate']}/s, zpracováno {row['throughput']}/s, latence medián "
+          f"{row['latency_median']:.0f} ms, p95 {row['latency_p95']:.0f} ms, recall {result['recall']:.1%}")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--flink", default="http://jobmanager:8081")
+    p.add_argument("--bootstrap", default="kafka:9092")
+    p.add_argument("--events", type=Path, default=Path("/data/replay/events.jsonl"))
+    p.add_argument("--hours", type=float, default=2)
+    p.add_argument("--partitions", type=int, default=4)
+    p.add_argument("--heartbeat", type=float, default=2, help="rozestup heartbeatů v s času záznamu")
+    commands = p.add_subparsers(dest="command", required=True)
+    c = commands.add_parser("load")
+    c.add_argument("--copies", type=int, required=True)
+    c.set_defaults(run=load)
+    commands.add_parser("cancel").set_defaults(run=cancel)
+    for name, run in (("max", measure_max), ("rate", measure_rate)):
+        c = commands.add_parser(name)
+        c.add_argument("--pattern", choices=TOPICS, required=True)
+        c.add_argument("--engine", choices=("sql", "cep"), required=True)
+        c.add_argument("--parallelism", type=int, required=True)
+        c.add_argument("--repeat", type=int, required=True)
+        c.add_argument("--expected", type=Path, required=True)
+        c.add_argument("--out", type=Path, required=True)
+        c.set_defaults(run=run, jobs=1)
+        if name == "max":
+            c.add_argument("--copies", type=int, required=True)
+            c.add_argument("--timeout", type=float, default=600)
+        else:
+            c.add_argument("--rate", type=int, required=True, help="událostí za sekundu")
+            c.add_argument("--seconds", type=float, default=30, help="přibližná délka posílání")
+            c.add_argument("--watermark", type=float, default=10)
+            c.add_argument("--skip", type=float, default=5, help="kolik sekund náběhu vynechat z latence")
+    args = p.parse_args()
+    try:
+        args.run(args)
+    except urllib.error.URLError as error:
+        raise SystemExit(f"Flink během měření přestal odpovídat: {error.reason}")
+
+
+if __name__ == "__main__":
+    main()

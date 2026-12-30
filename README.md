@@ -14,8 +14,9 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 - [x] DNS→TLS ve FlinkCEP
 - [x] Porovnání nálezů Flinku s dávkou
 - [ ] Referenční dávka ve Sparku (výsledky hotové, zbývá ověřit `make batch` v Dockeru)
-- [ ] Experiment se zpožděnými událostmi (připravený, zbývá změřit)
-- [ ] Experimenty s výkonem a velikostí stavu
+- [x] Experiment se zpožděnými událostmi
+- [ ] Experiment s výkonem (připravený, zbývá změřit)
+- [ ] Experiment s velikostí stavu
 
 ## Spuštění
 
@@ -91,6 +92,21 @@ Mění se podíl zpřeházených a pozdních událostí a to, jak dlouho na ně 
 Před měřením (a po každém restartu Flinku) proběhne zahřívací běh, který se nezapočítává: čerstvě spuštěný Flink je pomalejší a zkreslil by zpoždění.
 
 Výsledky jsou v `results/`: `disorder.csv` (jednotlivé běhy), `disorder_summary.csv` (průměry a směrodatné odchylky), `disorder_recall.png`, `disorder_delay.png` a `disorder_environment.txt` (hardware a nastavení).
+
+## Experiment: výkon
+
+```sh
+make experiment-performance QUICK=1   # zkouška, čtyři běhy a odhad celkové doby
+make experiment-performance           # celé měření, 144 běhů
+```
+
+Každý vzor běží sám a každé měření se třikrát opakuje. Provoz se namnoží tak, že každá kopie jsou stejné události od jiných klientů. Kopie se neovlivňují, takže se u každého běhu dá ověřit, že Flink našel přesně tolik co dávka.
+
+- **Propustnost:** v Kafce je předem připravených 100 kopií prvních 2 hodin (5,6 milionu událostí). Úloha je zpracuje naplno a skončí. Propustnost je počet událostí z topiců, které vzor čte, dělený dobou běhu úlohy včetně jejího náběhu. Mění se paralelita 1, 2 a 4.
+- **Latence:** události chodí stálou rychlostí 5, 15 nebo 45 tisíc za sekundu. Latence je skutečný čas od odeslání události, po které watermark dovolí nález uzavřít, do zápisu nálezu do Kafky. Samotné čekání na opožděné události v ní tedy není.
+- Prvních 5 sekund každého běhu se do latence nepočítá. Kafka, Flink i odesílání dat sdílejí jeden počítač, výsledky proto platí jen pro srovnání vzorů mezi sebou.
+
+Výsledky jsou v `results/`: `performance_max.csv` a `performance_rate.csv` (jednotlivé běhy), `performance_summary.csv`, `performance_throughput.png`, `performance_latency.png` a `performance_environment.txt`.
 
 ## Přehrávání
 

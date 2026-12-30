@@ -1,0 +1,6 @@
+datum: 2026-12-30 22:26
+systém: Darwin 25.4.0 arm64
+docker: 29.2.1, 4 CPU, 8307822592 B paměti
+propustnost: prvních 2 h záznamu, 100 kopií předem v Kafce
+latence: stálá rychlost asi 30 s, watermark 10 s, prvních 5 s vynecháno
+flink: 2 TaskManagery po 4 slotech, topicy po 4 partitions, checkpoint po 30 s

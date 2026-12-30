@@ -23,7 +23,7 @@ SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || 
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek up down sql detect cep events reset replay batch compare experiment-disorder model
+.PHONY: help data pcap zeek up down sql detect cep events reset replay batch compare experiment-disorder experiment-performance model
 
 # $(call zeek,složka logů,cesta k záchytu)
 define zeek
@@ -88,7 +88,8 @@ help:
 	@echo "make reset  vyprázdní topicy před dalším přehráním"
 	@echo "make batch  spočítá referenční výsledky ve Sparku"
 	@echo "make compare porovná nálezy Flinku s dávkou"
-	@echo "make experiment-disorder  vliv pozdních událostí, asi 1,5 h (QUICK=1 jen zkouška)"
+	@echo "make experiment-disorder  vliv pozdních událostí, asi 2,5 h (QUICK=1 jen zkouška)"
+	@echo "make experiment-performance  propustnost a latence vzorů, několik hodin (QUICK=1 jen zkouška)"
 	@echo "make model  natrénuje klasifikátor DGA (hotový model je v Gitu)"
 
 data: zeek
@@ -126,6 +127,8 @@ compare:
 
 experiment-disorder: $(EVENTS) up
 	bash experiments/disorder.sh $(if $(QUICK),quick)
+experiment-performance: $(EVENTS) up
+	bash experiments/performance.sh $(if $(QUICK),quick)
 
 $(TRANCO):
 	@mkdir -p $(@D)

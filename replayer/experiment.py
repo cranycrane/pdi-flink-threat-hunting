@@ -46,8 +46,7 @@ def wait_for_cluster(args, taskmanagers=2):
         time.sleep(1)
 
 
-def clean(args):
-    wait_for_cluster(args)
+def cancel_jobs(args):
     deadline = time.monotonic() + 60
     asked = set()
     while active := [j for j in jobs(args) if j["state"] in ACTIVE]:
@@ -58,6 +57,11 @@ def clean(args):
                 flink(args, f"/jobs/{job['jid']}?mode=cancel", "PATCH")
                 asked.add(job["jid"])
         time.sleep(1)
+
+
+def clean(args):
+    wait_for_cluster(args)
+    cancel_jobs(args)
     replay.reset(args)
     STARTED.write_text(str(time.time()))
 

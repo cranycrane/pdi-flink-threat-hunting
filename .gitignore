@@ -32,3 +32,4 @@ derby.log
 /results/flink.csv
 /results/.experiment_start
 /results/disorder_quick.csv
+/results/performance_quick_*.csv

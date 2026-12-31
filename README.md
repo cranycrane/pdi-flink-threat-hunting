@@ -5,6 +5,7 @@ A PDI project based on [this assignment](https://github.com/rysavy-ondrej/pdi-pr
 - Technical report: [`report/report.pdf`](report/report.pdf)
 - Presentation: [`report/presentation.pdf`](report/presentation.pdf)
 - Measured results and plots: [`results/`](results)
+- Github repository: https://github.com/cranycrane/pdi-flink-threat-hunting
 
 ## Requirements
 

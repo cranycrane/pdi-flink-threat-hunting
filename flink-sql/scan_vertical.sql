@@ -1,4 +1,4 @@
--- Vertikální sken: jeden zdroj, jeden cíl, mnoho portů.
+-- Vertical scan: one source, one target, many ports.
 SELECT 'scan_vertical' AS `pattern`, 'sql' AS engine, orig_h AS client,
        resp_h AS target, CAST(NULL AS INT) AS port, CAST(NULL AS STRING) AS domain,
        CAST(COUNT(DISTINCT resp_p) AS DOUBLE) AS score,

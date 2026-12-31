@@ -1,8 +1,8 @@
--- Vstupní tabulky nad Kafkou. Schéma zpráv popisuje README.
+-- Input tables over Kafka. Messages are in JSON, ts is the event time in seconds.
 SET 'table.local-time-zone' = 'UTC';
--- Záměrně bez table.exec.source.idle-timeout. Při velké zátěži může označit za nečinnou
--- i partition, která data má, a její události se zahodí jako pozdní. Watermark
--- místo toho posouvají heartbeaty z replayeru.
+-- Deliberately without table.exec.source.idle-timeout. Under a heavy load it can mark even
+-- a partition with data as idle and its events are then dropped as late. The watermark is
+-- advanced by heartbeats from the replayer instead.
 
 CREATE TABLE conn_raw (
   ts DOUBLE,
@@ -53,12 +53,14 @@ CREATE TABLE dns_raw (
   'format' = 'json'
 );
 
--- Skutečné události bez heartbeatů
+-- Real events without heartbeats
 CREATE TEMPORARY VIEW conn_log AS SELECT * FROM conn_raw WHERE capture <> 'heartbeat';
 CREATE TEMPORARY VIEW ssl_log AS SELECT * FROM ssl_raw WHERE capture <> 'heartbeat';
 CREATE TEMPORARY VIEW dns_log AS SELECT * FROM dns_raw WHERE capture <> 'heartbeat';
 
--- Nálezy všech vzorů, z SQL i z FlinkCEP. Význam sloupců podle vzoru popisuje README.
+-- Detections of all patterns, from both SQL and FlinkCEP. score is the number of targets or ports (scan),
+-- the coefficient of variation (beaconing) or the DGA score (DNS patterns). start_ts and end_ts are the
+-- window boundaries, or the times of the query and the connection for DNS patterns.
 CREATE TABLE alerts (
   `pattern` STRING,
   engine STRING,
@@ -77,10 +79,10 @@ CREATE TABLE alerts (
   'format' = 'json'
 );
 
--- Klasifikátor DGA, viz flink-java/cz/pdi/DgaScore.java
+-- DGA classifier, see flink-java/cz/pdi/DgaScore.java
 CREATE TEMPORARY FUNCTION dga_score AS 'cz.pdi.DgaScore';
 
--- Každá adresa z odpovědi DNS je samostatná událost, párují se podle ní.
+-- Each address in a DNS answer is a separate event, as events are matched by it.
 CREATE TEMPORARY VIEW dns_answers AS
 SELECT rt, ts, 'DNS' AS kind, orig_h AS client, a.ip AS server_ip,
        query AS name, dga_score(query) AS score

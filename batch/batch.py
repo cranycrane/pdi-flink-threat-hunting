@@ -1,7 +1,7 @@
-"""Referenční dávka ve Sparku: stejné vzory jako ve Flinku, nad celým souborem najednou.
+"""Batch reference in Spark: the same patterns as in Flink, over the whole file at once.
 
-Používá stejný model DGA. Vzory jsou napsané nezávisle na Flinku; DNS dotaz se
-spojením se hledá oknem a spojením tabulek, ne automatem.
+Uses the same DGA model. The patterns are written independently of Flink; a DNS query with
+a connection is found with a window and a join, not with an automaton.
 """
 import argparse
 import csv
@@ -20,7 +20,7 @@ SCHEMA = ("topic STRING, ts DOUBLE, orig_h STRING, resp_h STRING, resp_p INT, co
 
 
 def alerts(df, pattern, **columns):
-    """Sjednotí sloupce výsledku; co vzor nemá, zůstane prázdné."""
+    """Unifies the result columns; whatever a pattern does not have stays empty."""
     return df.select(F.lit(pattern).alias("pattern"),
                      *[columns.get(c, F.lit(None)).alias(c) for c in COLUMNS[1:]])
 
@@ -56,10 +56,10 @@ def beaconing(conn):
 
 
 def dns_then(pattern, dns, connections):
-    """Ke každému spojení nejstarší podezřelý dotaz z posledních 5 minut.
+    """For each connection, the oldest suspicious query from the last 5 minutes.
 
-    Dotaz musí být novější než předchozí spojení téže dvojice, protože nález
-    končí prvním spojením a stejný dotaz se už podruhé nepočítá.
+    The query must be newer than the previous connection of the same pair, because a detection
+    ends with the first connection and the same query is not counted again.
     """
     pair = Window.partitionBy("client", "target")
     second = (connections.select(F.col("orig_h").alias("client"), F.col("resp_h").alias("target"),
@@ -92,7 +92,7 @@ def main():
     events.cache()
     conn, dns, ssl = (events.where(F.col("topic") == t) for t in ("conn", "dns", "ssl"))
 
-    # Skóre stačí spočítat jednou pro každou doménu, jejich seznam se vejde do paměti.
+    # The score is needed only once per domain, and the list of domains fits in memory.
     sys.path.insert(0, str(args.dga))
     from scorer import Model
     model = Model.load(args.dga / "model.json")
@@ -110,7 +110,7 @@ def main():
         out = csv.writer(f)
         out.writerow(COLUMNS)
         out.writerows(["" if v is None else v for v in r] for r in rows)
-    owner = args.out.parent.stat()  # kontejner běží jako root, výsledek má patřit uživateli
+    owner = args.out.parent.stat()  # the container runs as root, the result should belong to the user
     if os.getuid() == 0:
         os.chown(args.out, owner.st_uid, owner.st_gid)
     counts = {}

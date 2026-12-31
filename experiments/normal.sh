@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Druhý běžný záchyt: všechny vzory v dávce i ve Flinku nad samostatným souborem událostí.
-# Hlavní záznam events.jsonl a jeho měření se nemění. Topicy v Kafce se vyprázdní.
+# Second benign capture: all patterns in the batch and in Flink over a separate event file.
+# The main record events.jsonl and its measurements do not change. The Kafka topics are emptied.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . experiments/common.sh
@@ -13,7 +13,7 @@ compose run --rm -T --build batch --events "$EVENTS" --out "/results/expected_$N
 echo "Přehrávám do Kafky"
 tool experiment.py clean
 tool replay.py send --events "$EVENTS" --speed 0
-# Úlohy zpracují celé topicy a skončí. Nula nálezů tak neznamená, že Flink nedoběhl.
+# The jobs process the whole topics and finish, so zero detections do not mean that Flink did not get to the end.
 echo "Vzory ve Flinku"
 submit "BOUNDED=1" sql scan_horizontal scan_vertical beaconing dns_tls dns_conn
 submit "BOUNDED=1" cep dns_tls dns_conn

@@ -21,14 +21,14 @@ import org.apache.flink.types.Row;
 import org.apache.flink.util.Collector;
 
 /**
- * Vzor „DNS dotaz na podezřelou doménu, potom spojení na vrácenou IP“ v knihovně FlinkCEP.
+ * The pattern "DNS query for a suspicious domain, then a connection to the returned IP" in FlinkCEP.
  *
- * <p>Vstup čte ze stejného pohledu jako varianta s MATCH_RECOGNIZE, takže se obě liší jen
- * samotným hledáním vzoru. Parametry: soubor s tabulkami, vzory (dns_tls, dns_conn).
+ * <p>It reads the same view as the MATCH_RECOGNIZE variant, so the two differ only in the
+ * pattern matching itself. Parameters: the file with tables, patterns (dns_tls, dns_conn).
  */
 public final class DnsCepJob {
     private static final double THRESHOLD = 0.9;
-    /** Délku okna v minutách mění experiment se stavem proměnnou prostředí WINDOW. */
+    /** The state experiment changes the window length in minutes with the WINDOW environment variable. */
     private static final Duration WITHIN = Duration.ofMinutes(
             Long.parseLong(System.getenv().getOrDefault("WINDOW", "5")));
 
@@ -73,7 +73,7 @@ public final class DnsCepJob {
         return "DNS".equals(event.getField("kind")) && event.<Double>getFieldAs("score") > THRESHOLD;
     }
 
-    /** Spustí příkazy ze souboru; SET zná jen SQL klient, proto se převádí na nastavení. */
+    /** Runs the statements from a file; only the SQL client knows SET, so it is converted to configuration. */
     static void runScript(StreamTableEnvironment tables, String script) {
         Pattern set = Pattern.compile("SET\\s+'([^']+)'\\s*=\\s*'([^']*)'", Pattern.CASE_INSENSITIVE);
         for (String part : script.replaceAll("(?m)^\\s*--.*$", "").split(";")) {

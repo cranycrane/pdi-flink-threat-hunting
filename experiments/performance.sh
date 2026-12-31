@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Experiment: propustnost a latence jednotlivých vzorů podle vstupní rychlosti a paralelity.
-# Přerušený experiment po novém spuštění pokračuje, hotové běhy přeskočí.
-# S parametrem quick proběhnou jen šest zkušebních běhů s paralelitou 1, ty mají na paměť největší nároky.
+# Experiment: throughput and latency of each pattern by input rate and parallelism.
+# An interrupted experiment continues when started again and skips the finished runs.
+# With the quick parameter, only six trial runs with parallelism 1 are made, as they need the most memory.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . experiments/common.sh
 
-COPIES=30     # kolikrát se namnoží 2 hodiny záznamu při měření propustnosti
+COPIES=30     # how many times 2 hours of the record are multiplied for the throughput measurement
 SERIES=(scan_horizontal:sql beaconing:sql dns_tls:sql dns_conn:sql dns_tls:cep dns_conn:cep)
 MAX_PARALLELISM=(1 4)
-# Latence: vstupní rychlost (událostí/s) a paralelita
+# Latency: input rate (events/s) and parallelism
 RATES=("5000 4" "45000 4" "45000 1")
 REPEATS=(1 2 3)
 SECONDS_PER_RUN=15
@@ -39,8 +39,8 @@ run_rate() {
 load() { echo "Plním Kafku pro měření propustnosti"; tool performance.py load --copies $COPIES; }
 nothing() { :; }
 
-# attempt příprava běh soubor: před prvním během a po každém pádu proběhne příprava
-# a jeden zahřívací běh, který se nezapočítává.
+# attempt preparation run file: the preparation and one warm-up run, which is not counted,
+# take place before the first run and after every crash.
 ready=no
 attempt() {
   if [ $ready = no ]; then
@@ -98,7 +98,7 @@ for repeat in "${REPEATS[@]}"; do
     done
   done
 done
-quietly tool experiment.py clean  # uvolní místo v Kafce
+quietly tool experiment.py clean  # frees space in Kafka
 
 if [ $failed -gt 0 ]; then
   echo "Nepodařilo se $failed běhů. Nové spuštění zkusí jen ty."; exit 1

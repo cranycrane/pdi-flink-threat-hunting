@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Experiment: velikost stavu a trvání checkpointů podle délky časového okna.
-# Přerušený experiment po novém spuštění pokračuje, hotové běhy přeskočí.
+# Experiment: state size and checkpoint duration by the length of the time window.
+# An interrupted experiment continues when started again and skips the finished runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . experiments/common.sh
 
-RATE=15000            # událostí za sekundu, zvládají je všechny vzory
-SECONDS_PER_RUN=12    # za tu dobu projdou 2 hodiny záznamu
-# vzor, engine a délky okna v minutách; prostřední nebo první je výchozí nastavení vzoru
+RATE=15000            # events per second, all patterns can handle it
+SECONDS_PER_RUN=12    # 2 hours of the record pass in this time
+# pattern, engine and window lengths in minutes; the middle or first one is the default of the pattern
 SERIES=("scan_horizontal sql 5 15 30" "beaconing sql 30 60 120" "dns_conn sql 5 15 30")
 REPEATS=(1 2 3)
 OUT=results/state.csv

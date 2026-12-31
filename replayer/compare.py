@@ -1,7 +1,7 @@
-"""Porovná nálezy Flinku s referenční dávkou ze Sparku.
+"""Compares the detections from Flink with the Spark batch reference.
 
-  collect  stáhne nálezy z topicu alerts do CSV
-  report   spočítá precision a recall pro každý vzor a engine
+  collect  downloads detections from the alerts topic to a CSV file
+  report   computes precision and recall for each pattern and engine
 """
 import argparse
 import csv
@@ -17,16 +17,16 @@ COLUMNS = ("pattern", "engine", "client", "target", "port", "domain", "score", "
 
 
 def give_to_owner(path):
-    """Kontejner běží jako root, výsledek má patřit vlastníkovi složky."""
+    """The container runs as root, the result should belong to the owner of the folder."""
     if os.getuid() == 0:
         owner = path.parent.stat()
         os.chown(path, owner.st_uid, owner.st_gid)
 
 
 def fetch(bootstrap, idle):
-    """Přečte všechny nálezy z topicu alerts; skončí, když idle sekund žádný nepřijde.
+    """Reads all detections from the alerts topic; ends when none arrives for idle seconds.
 
-    Vrací dvojice (nález, čas zápisu do Kafky v sekundách).
+    Returns pairs (detection, time of the write to Kafka in seconds).
     """
     from confluent_kafka import Consumer, TopicPartition
 
@@ -58,13 +58,13 @@ def collect(args):
 
 
 def place_and_interval(row):
-    """Co nález určuje: (klient, cíl, port) a časový interval."""
+    """What identifies a detection: (client, target, port) and the time interval."""
     place = tuple("" if row[c] is None else str(row[c]) for c in ("client", "target", "port"))
     return place, (round(float(row["start_ts"]), 3), round(float(row["end_ts"]), 3))
 
 
 def group(rows):
-    """Nálezy podle (vzor, engine): {(klient, cíl, port): seznam intervalů}."""
+    """Detections by (pattern, engine): {(client, target, port): list of intervals}."""
     result = defaultdict(lambda: defaultdict(list))
     for r in rows:
         place, interval = place_and_interval(r)
@@ -78,7 +78,7 @@ def read(path):
 
 
 def merge(intervals):
-    """Spojí překrývající se intervaly: jeden útok ohlášený více okny je jeden incident."""
+    """Merges overlapping intervals: one attack reported by several windows is one incident."""
     merged = []
     for start, end in sorted(intervals):
         if merged and start <= merged[-1][1]:
@@ -93,13 +93,13 @@ def ratio(part, whole):
 
 
 def compare(expected, found):
-    """Přesná shoda jednotlivých nálezů a shoda incidentů (stačí překryv)."""
+    """Exact matches of single detections and matches of incidents (an overlap is enough)."""
     want = {(p, i) for p, items in expected.items() for i in items}
     have = Counter((p, i) for p, items in found.items() for i in items)
     hits = len(want & set(have))
 
     def overlapped(ours, theirs):
-        """Kolik incidentů z ours se překrývá s některým z theirs, a kolik jich je celkem."""
+        """How many incidents from ours overlap with one from theirs, and how many there are in total."""
         total = matched = 0
         for place, items in ours.items():
             others = merge(theirs.get(place, []))
@@ -121,7 +121,7 @@ def compare(expected, found):
 def report(args):
     expected, found = read(args.expected), read(args.found)
     runs = sorted(found)
-    # Vzor, který dávka našla a SQL vůbec ne, nesmí z tabulky potichu zmizet.
+    # A pattern found by the batch but not at all by SQL must not silently disappear from the table.
     runs += [(p, "sql") for p, _ in expected if (p, "sql") not in found]
     if args.all:
         runs += [r for r in RUNS if r not in runs]

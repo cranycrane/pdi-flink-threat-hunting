@@ -3,7 +3,7 @@ package cz.pdi;
 import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.functions.ScalarFunction;
 
-/** Funkce dga_score(doména) pro Flink SQL. */
+/** The dga_score(domain) function for Flink SQL. */
 public class DgaScore extends ScalarFunction {
     private transient DgaModel model;
 

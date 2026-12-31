@@ -1,4 +1,4 @@
--- Pravidelnost mezer mezi spojeními, měřená variačním koeficientem (sloupec score).
+-- Regularity of the gaps between connections, measured by the coefficient of variation (column score).
 WITH conn_gaps AS (
   SELECT orig_h, resp_h, resp_p, rt,
          ts - LAG(ts) OVER (PARTITION BY orig_h, resp_h, resp_p ORDER BY rt) AS gap

@@ -1,8 +1,8 @@
-"""Příprava Zeek logů a jejich přehrání do Kafky.
+"""Preparation of Zeek logs and their replay to Kafka.
 
-  prepare  sloučí záchyty do jednoho seřazeného souboru events.jsonl
-  send     pošle události do Kafky ve zvoleném tempu
-  reset    smaže a znovu založí topicy
+  prepare  merges the captures into one sorted file events.jsonl
+  send     sends the events to Kafka at the chosen speed
+  reset    deletes and recreates the topics
 """
 import argparse
 import csv
@@ -16,31 +16,31 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TOPICS = ("conn", "dns", "ssl")
-# Pole převzatá ze Zeeku; tečky v názvech (id.orig_h) se odstraní.
+# Fields taken from Zeek; dots in names (id.orig_h) are removed.
 FIELDS = {
     "conn": ("uid", "id.orig_h", "id.resp_h", "id.resp_p", "proto", "conn_state", "orig_bytes"),
     "dns": ("uid", "id.orig_h", "query", "answers"),
     "ssl": ("uid", "id.orig_h", "id.resp_h", "server_name"),
 }
-# Všechny záchyty začnou ve stejný, pevně daný okamžik, aby šel běh zopakovat.
+# All captures start at the same fixed moment, so that a run can be repeated.
 START = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
 LOCAL_NETS = [ipaddress.ip_network(n) for n in
               ("147.32.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
-# O kolik za poslední událostí leží závěrečný heartbeat: nejdelší okno (1 h) s rezervou.
+# How far after the last event the final heartbeat is: the longest window (1 h) with a margin.
 END_MARGIN = 2 * 3600
-# Syntetické události se přidávají počítači z běžného záchytu normal-20.
+# Synthetic events are added to a computer from the benign capture normal-20.
 SYNTHETIC_HOST = "10.120.2.15"
-SYNTHETIC_CASES = {  # případ: (počet, má se najít)
-    "match": (20, True),        # DGA dotaz a do 4 minut TLS na vrácenou IP
-    "too_late": (5, False),     # TLS až po víc než 6 minutách
+SYNTHETIC_CASES = {  # case: (count, should be found)
+    "match": (20, True),        # DGA query and TLS to the returned IP within 4 minutes
+    "too_late": (5, False),     # TLS only after more than 6 minutes
     "no_connection": (5, False),
-    "no_answer": (5, False),    # doména neexistuje, TLS jde jinam
-    "benign": (5, False),       # běžná doména
+    "no_answer": (5, False),    # the domain does not exist, TLS goes elsewhere
+    "benign": (5, False),       # ordinary domain
 }
 
 
 class IpMap:
-    """Přečísluje místní adresy: 147.32.84.165 ze scénáře 8 -> 10.8.84.165."""
+    """Renumbers local addresses: 147.32.84.165 from scenario 8 -> 10.8.84.165."""
 
     def __init__(self, capture):
         self.capture = capture
@@ -60,7 +60,7 @@ class IpMap:
         try:
             ip = ipaddress.ip_address(text)
         except ValueError:
-            return text  # odpověď DNS může být i jméno (CNAME)
+            return text  # a DNS answer can also be a name (CNAME)
         if ip.version != 4 or not any(ip in net for net in LOCAL_NETS):
             return text
         new = "10.{}.{}.{}".format(self.octet, *text.split(".")[2:])
@@ -102,10 +102,10 @@ def load_capture(zeek_dir, capture):
 
 
 def synthetic_events():
-    """DGA dotazy s TLS spojením, které ve skutečných záchytech nejsou.
+    """DGA queries with a TLS connection, which do not occur in the real captures.
 
-    Servery mají adresy z rozsahu 203.0.113.0/24, vyhrazeného pro dokumentaci,
-    takže se nemohou plést se skutečným provozem.
+    The servers have addresses from 203.0.113.0/24, a range reserved for documentation,
+    so they cannot be confused with real traffic.
     """
     rng = random.Random(1)
     benign = ["wikipedia.org", "mozilla.org", "python.org", "debian.org", "openstreetmap.org"]
@@ -164,9 +164,9 @@ def prepare(args):
 
 
 def arrivals(events, args):
-    """Vrátí (čas příchodu, zpoždění, událost) seřazené podle příchodu.
+    """Returns (arrival time, delay, event) sorted by arrival.
 
-    Čas události `ts` se nemění, posouvá se jen okamžik odeslání.
+    The event time `ts` does not change, only the moment of sending is shifted.
     """
     rng = random.Random(args.seed)
     result = []
@@ -192,23 +192,23 @@ def message_count(consumer, topic):
 
 
 def recorded_time(clock, written, speed):
-    """Převede systémový čas zápisu do Kafky na čas záznamu.
+    """Converts the system time of a write to Kafka to record time.
 
-    Docker na Macu za běhu srovnává systémové hodiny. Setina sekundy je při 100x sekunda
-    záznamu, proto se počítá od posledního známého bodu, ne od začátku přehrávání.
+    Docker on a Mac adjusts the system clock while running. At 100x speed, a hundredth of a second is
+    a second of the record, so the time is counted from the last known point, not from the replay start.
     """
     wall, recorded = next((c for c in reversed(clock) if c[0] <= written), clock[0])
     return recorded + (written - wall) * speed
 
 
 def clock_shift(clock, speed):
-    """O kolik sekund se systémové hodiny během přehrávání nejvíc rozešly se skutečností."""
+    """The largest difference in seconds between the system clock and real time during the replay."""
     (wall, recorded), *_ = clock
     return max((w - wall - (r - recorded) / speed for w, r in clock), key=abs)
 
 
 def send(args):
-    """Vrátí průběžné dvojice (systémový čas, čas záznamu), viz recorded_time."""
+    """Returns the intermediate pairs (system time, record time), see recorded_time."""
     from confluent_kafka import Consumer, Producer
 
     with args.events.open(encoding="utf-8") as f:
@@ -249,10 +249,10 @@ def send(args):
     partitions = [(t, p) for t in TOPICS for p in producer.list_topics(t, timeout=10).topics[t].partitions]
 
     def heartbeat(ts):
-        """Pošle do každé partition prázdnou zprávu s daným časem.
+        """Sends an empty message with the given time to every partition.
 
-        Watermark je nejmenší čas přes všechny partitions. Bez heartbeatu by ho
-        zastavila každá, která zrovna nemá data.
+        The watermark is the lowest time across all partitions. Without a heartbeat it would be
+        stopped by any partition that has no data at the moment.
         """
         for topic, partition in partitions:
             value = {"ts": ts, "capture": "heartbeat", "orig_h": "0.0.0.0", "delay": 0}
@@ -263,7 +263,7 @@ def send(args):
     first, last = plan[0][0], plan[-1][0]
     tempo = f"{args.speed:g}x" if args.speed else "nejvyšší rychlost"
     print(f"{len(plan)} událostí, {(last - first) / 3600:.1f} h záznamu, {tempo}", flush=True)
-    # První zpráva čeká na navázání spojení. Pošle se předem, ať nezkreslí začátek měření.
+    # The first message waits for the connection. It is sent in advance so as not to distort the start.
     heartbeat(first)
     producer.flush()
     began = shown = time.monotonic()
@@ -292,7 +292,7 @@ def send(args):
     took = time.monotonic() - began
     producer.flush()
 
-    # Poslední heartbeat daleko za koncem zavře všechna otevřená okna.
+    # The last heartbeat, far after the end, closes all open windows.
     heartbeat(max(e["ts"] for e in events) + END_MARGIN)
     undelivered = producer.flush(30)
     if failed or undelivered:
@@ -311,12 +311,12 @@ def reset(args):
     if present:
         for future in admin.delete_topics(present).values():
             future.result()
-    # Kafka maže na pozadí, založení se proto opakuje.
+    # Kafka deletes in the background, so the creation is retried.
     deadline = time.monotonic() + 30
     missing = names
     while missing:
         futures = admin.create_topics([
-            # U nálezů Kafka zapíše vlastní čas přijetí, z něj se počítá zpoždění detekce.
+            # For detections Kafka stores its own arrival time, from which the detection delay is computed.
             NewTopic(t, args.partitions, 1, config={"message.timestamp.type": "LogAppendTime"} if t == "alerts" else {})
             for t in missing])
         missing = []

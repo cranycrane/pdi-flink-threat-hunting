@@ -1,4 +1,4 @@
-"""Grafy a souhrnná tabulka experimentu se zpožděnými událostmi."""
+"""Plots and the summary table of the experiment with delayed events."""
 import csv
 import math
 import os
@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 INK, MUTED, GRID = "#191919", "#666666", "#e7e7e7"
-# Watermark je uspořádaná veličina, proto jeden odstín od světlé po tmavou.
+# The watermark is an ordered quantity, hence one hue from light to dark.
 WATERMARKS = {10: ("#84b9f3", "o"), 30: ("#257de0", "s"), 90: ("#0f4a96", "D")}
 CONDITIONS = {(0.0, 0.0): "v pořádku", (0.1, 0.0): "10 %\nzpřeházeno", (0.0, 0.01): "1 %\npozdě",
               (0.0, 0.05): "5 %\npozdě", (0.0, 0.1): "10 %\npozdě"}
@@ -23,7 +23,7 @@ SERIES = [("scan_horizontal", "sql", "Skenování, SQL"), ("dns_tls", "sql", "DN
           ("dns_tls", "cep", "DNS→TLS, CEP"), ("dns_conn", "cep", "DNS→spojení, CEP")]
 
 
-# Grafy vznikají česky a anglicky (přípona _en) pro technickou zprávu.
+# The plots are made in Czech and in English (suffix _en), the latter for the technical report.
 ENGLISH = {
     "v pořádku": "in order", "10 %\nzpřeházeno": "10%\nshuffled", "1 %\npozdě": "1%\nlate",
     "5 %\npozdě": "5%\nlate", "10 %\npozdě": "10%\nlate",
@@ -53,7 +53,7 @@ ENGLISH = {
 
 
 def save(fig, path):
-    """Uloží graf česky a pak s přeloženými popisky do souboru s příponou _en."""
+    """Saves the plot in Czech and then, with translated labels, to a file with the suffix _en."""
     fig.savefig(path, dpi=200)
     for label in fig.findobj(matplotlib.text.Text):
         if label.get_text() in ENGLISH:
@@ -73,7 +73,7 @@ def mean_sd(values):
 
 
 def load(path):
-    """{(vzor, engine, podmínka, watermark): {sloupec: [hodnoty z opakování]}}"""
+    """{(pattern, engine, condition, watermark): {column: [values from the repetitions]}}"""
     data = defaultdict(lambda: defaultdict(list))
     with path.open(encoding="utf-8") as f:
         for r in csv.DictReader(f):

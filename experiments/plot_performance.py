@@ -1,4 +1,4 @@
-"""Grafy a souhrnná tabulka experimentu s výkonem."""
+"""Plots and the summary table of the performance experiment."""
 import csv
 import os
 import statistics
@@ -11,7 +11,7 @@ from matplotlib.ticker import FixedLocator, NullLocator
 
 from plot import INK, MUTED, SERIES, mean_sd, save, style
 
-# Paralelita je uspořádaná veličina, proto jeden odstín od světlé po tmavou.
+# Parallelism is an ordered quantity, hence one hue from light to dark.
 PARALLELISM = {1: ("#84b9f3", "o"), 4: ("#0f4a96", "D")}
 
 
@@ -26,8 +26,8 @@ def load(path, keys, columns):
 
 
 def mean_range(values):
-    """Průměr a vzdálenosti k nejmenší a největší hodnotě. Rozptyl je velký a osa
-    logaritmická, směrodatná odchylka by sahala pod nulu."""
+    """The mean and the distances to the lowest and highest value. The variance is large and the
+    axis is logarithmic, so a standard deviation would reach below zero."""
     mean = statistics.mean(values)
     return mean, mean - min(values), max(values) - mean
 

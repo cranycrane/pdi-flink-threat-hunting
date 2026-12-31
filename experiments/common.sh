@@ -1,13 +1,13 @@
-# Společné funkce experimentů.
+# Shared functions of the experiments.
 compose() { docker compose -f deploy/docker-compose.yml "$@"; }
-# Skript z obrazu replayeru, například: tool experiment.py clean
+# A script from the replayer image, for example: tool experiment.py clean
 tool() {
   local script=$1; shift
   compose run --rm -T --entrypoint python replayer "/app/$script" "$@" </dev/null
 }
-# Spustí příkaz potichu, výpis ukáže jen při chybě.
+# Runs a command quietly and shows its output only on failure.
 quietly() { "$@" >"$log" 2>&1 </dev/null || { cat "$log"; return 1; }; }
-# submit "PROMĚNNÁ=hodnota ..." sql|cep vzory...
+# submit "VARIABLE=value ..." sql|cep patterns...
 submit() {
   local options="" setting
   for setting in $1; do options="$options -e $setting"; done
@@ -19,14 +19,14 @@ submit() {
     cat "$log"; echo "Úlohu se nepodařilo spustit"; return 1
   fi
 }
-# Ukáže, který kontejner spadl; kód 137 obvykle znamená nedostatek paměti.
+# Shows which container crashed; code 137 usually means it ran out of memory.
 show_containers() { echo "Stav kontejnerů:"; compose ps -a --format '{{.Service}}: {{.Status}}'; }
-# TaskManager bez paměti může přestat odpovídat, i když kontejner běží, proto se Flink založí znovu.
+# A TaskManager without memory may stop responding even if its container runs, so Flink is recreated.
 restart_cluster() {
   echo "Restartuju Flink"
   quietly compose up -d && quietly compose up -d --force-recreate jobmanager taskmanager
 }
-# Na baterii může Mac běžet pomaleji a měření by nešla srovnat. Jinde než na Macu nic nedělá.
+# On battery a Mac may run slower and the measurements would not be comparable. Does nothing elsewhere.
 wait_for_power() {
   command -v pmset >/dev/null || return 0
   local told=no problem
@@ -40,7 +40,7 @@ wait_for_power() {
     sleep 10
   done
 }
-# environment soubor "řádky o nastavení"
+# environment file "lines about the settings"
 environment() {
   {
     echo "datum: $(date '+%Y-%m-%d %H:%M')"

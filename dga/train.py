@@ -1,8 +1,8 @@
-"""Trénink klasifikátoru DGA: n-gramy znaků a logistická regrese.
+"""Training of the DGA classifier: character n-grams and logistic regression.
 
-Kladné příklady jsou ukázkové domény z repozitáře baderj, záporné žebříček
-Tranco. Čtvrtina rodin se při tréninku vůbec nepoužije; měří, jak si model
-poradí s neznámým malwarem.
+Positive examples are sample domains from the baderj repository, negative ones come from
+the Tranco ranking. A quarter of the families is never used in training; it measures how
+the model copes with unknown malware.
 """
 import argparse
 import csv
@@ -22,11 +22,11 @@ from sklearn.metrics import roc_auc_score
 from scorer import SUFFIXES, Model, features, label
 
 THRESHOLD = 0.9
-PER_FAMILY = 2000  # aby několik velkých rodin nepřevážilo ostatní
+PER_FAMILY = 2000  # so that a few large families do not outweigh the others
 MIN_FAMILY = 20
-# Záchyty ZLoaderu slouží k ověření detekce, jeho domény proto nesmí do tréninku.
+# The ZLoader captures are used to verify detection, so its domains must not be in the training data.
 HELD_OUT = {"zloader"}
-# Zvláštní případy pro kontrolu shody s Javou
+# Special cases for checking that Java gives the same results
 EDGE_CASES = ["", "wpad", "wpad.", "com", "192.168.1.1", "1.0.168.192.in-addr.arpa", "WWW.Google.COM.",
               "a.b.co.uk", "co.uk", "x.city.kawasaki.jp", "a.b.kawasaki.jp", "kawasaki.jp", "hao123,com",
               "dcky6u1m8u6el.cloudfront.net", "xn--e1afmkfd.xn--p1ai", "_ldap._tcp.dc.example.org", "a..com"]
@@ -59,7 +59,7 @@ def read_dga(path, benign, rng):
                 found.update(n for d in lines if DOMAIN.fullmatch(d) and (n := label(d)))
     result = {}
     for family, names in sorted(families.items()):
-        names = sorted(names - benign)  # vypadnou např. poskytovatelé dynamického DNS
+        names = sorted(names - benign)  # removes e.g. dynamic DNS providers
         if len(names) >= MIN_FAMILY:
             rng.shuffle(names)
             result[family] = names[:PER_FAMILY]
@@ -106,7 +106,7 @@ def main():
     model = LogisticRegression(class_weight="balanced", max_iter=2000).fit(x[:, frequent], y)
     names = vectorizer.get_feature_names_out()[frequent]
     weights = {n: round(float(w), 5) for n, w in zip(names, model.coef_[0])}
-    # Měří se už exportovaný model, tedy přesně to, co poběží v proudu.
+    # The exported model is what gets measured, i.e. exactly what will run in the stream.
     exported = Model(weights, round(float(model.intercept_[0]), 5), THRESHOLD)
 
     def scores(items):
@@ -141,7 +141,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     data = {"threshold": THRESHOLD, "intercept": exported.intercept, "weights": weights}
     (args.out / "model.json").write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
-    # Pro Javu: seznam koncovek a domény, na kterých se při sestavení ověří stejné skóre.
+    # For Java: the suffix list and the domains on which the build checks that the scores match.
     (args.out / "suffixes.txt").write_text("\n".join(SUFFIXES) + "\n", encoding="utf-8")
     checks = [f"{n}.{rng.choice(SUFFIXES).lstrip('*!.')}" for f in tests for n in tests[f][:5]]
     checks += [f"www.{n}.{rng.choice(SUFFIXES).lstrip('*!.')}" for n in benign_test[:250]] + EDGE_CASES

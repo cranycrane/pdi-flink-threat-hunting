@@ -1,4 +1,4 @@
-# Do sestavení obrazů patří jen zdrojové kódy, ne stažená data
+# Images only need the source code, not the downloaded data
 *
 !flink-java
 !dga

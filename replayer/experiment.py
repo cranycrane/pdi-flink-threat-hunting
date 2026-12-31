@@ -1,8 +1,8 @@
-"""Jeden běh experimentu se zpožděnými událostmi; spouští ho experiments/disorder.sh.
+"""One run of the experiment with delayed events; started by experiments/disorder.sh.
 
-  clean    zruší běžící úlohy Flinku a vyprázdní topicy
-  finish   počká, až úlohy s koncem (BOUNDED=1) zpracují celé topicy
-  measure  počká na úlohy, přehraje data, porovná nálezy a připíše řádky do CSV
+  clean    cancels the running Flink jobs and empties the topics
+  finish   waits until jobs with an end (BOUNDED=1) process the whole topics
+  measure  waits for the jobs, replays the data, compares detections and appends rows to a CSV file
 """
 import argparse
 import csv
@@ -17,7 +17,7 @@ from pathlib import Path
 import compare
 import replay
 
-# Čas posledního úklidu; úlohy spuštěné dřív už k běhu nepatří.
+# Time of the last cleanup; jobs started earlier do not belong to the run.
 STARTED = Path("/results/.experiment_start")
 ACTIVE = {"INITIALIZING", "CREATED", "RUNNING", "RESTARTING", "FAILING", "CANCELLING"}
 
@@ -33,7 +33,7 @@ def jobs(args):
 
 
 def wait_for_cluster(args, taskmanagers=2):
-    """Po (re)startu chvíli trvá, než se JobManageru přihlásí oba TaskManagery."""
+    """After a (re)start it takes a while before both TaskManagers register with the JobManager."""
     deadline = time.monotonic() + 90
     while True:
         try:
@@ -68,7 +68,7 @@ def clean(args):
 
 
 def check_running(args):
-    """True, když běží očekávaný počet úloh se všemi částmi. Selhání úlohy ukončí běh."""
+    """True when the expected number of jobs runs with all their parts. A failed job ends the run."""
     since = float(STARTED.read_text())
     current = [j for j in jobs(args) if j["state"] in ACTIVE | {"FAILED"} and j["start-time"] / 1000 > since]
     for job in current:
@@ -107,7 +107,7 @@ def run(args):
         if time.monotonic() > deadline:
             raise SystemExit(f"Neběží očekávaný počet úloh ({args.jobs})")
         time.sleep(0.5)
-    time.sleep(2)  # zdroje se ještě připojují ke Kafce
+    time.sleep(2)  # the sources are still connecting to Kafka
 
     clock = replay.send(args)
     print(f"Posun systémových hodin během přehrávání: {replay.clock_shift(clock, args.speed) * 1000:.0f} ms")
@@ -117,7 +117,7 @@ def run(args):
 
     expected = compare.read(args.expected)
     found = compare.group(row for row, _ in alerts)
-    # Zpoždění se počítá v čase záznamu: kdy nález dorazil oproti konci okna nebo spojení.
+    # The delay is in record time: when the detection arrived relative to the end of the window or the connection.
     delays, seen = defaultdict(list), set()
     for row, written in sorted(alerts, key=lambda a: a[1]):
         key = row["pattern"], row["engine"], compare.place_and_interval(row)

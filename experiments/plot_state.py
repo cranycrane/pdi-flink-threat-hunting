@@ -1,4 +1,4 @@
-"""Graf a souhrnná tabulka experimentu s velikostí stavu."""
+"""Plot and the summary table of the state size experiment."""
 import csv
 import os
 import sys

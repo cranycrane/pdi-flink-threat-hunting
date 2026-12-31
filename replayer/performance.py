@@ -1,13 +1,13 @@
-"""Jeden běh experimentu s výkonem; spouští ho experiments/performance.sh.
+"""One run of the performance experiment; started by experiments/performance.sh.
 
-  load    naplní topicy daty pro měření propustnosti
-  cancel  zruší běžící úlohy, data v topicích nechá
-  max     počká, až úloha zpracuje celé topicy, a spočítá propustnost
-  rate    posílá události stálou rychlostí a měří latenci nálezů
-  state   posílá události stejně a měří velikost stavu a checkpointy
+  load    fills the topics with data for the throughput measurement
+  cancel  cancels the running jobs and keeps the data in the topics
+  max     waits until the job processes the whole topics and computes the throughput
+  rate    sends events at a constant rate and measures the latency of detections
+  state   sends events the same way and measures the state size and checkpoints
 
-Provoz se namnoží: každá kopie jsou stejné události od jiných klientů (10.1.84.165-7).
-Kopie se navzájem neovlivňují, takže každá má mít stejné nálezy jako původní záznam.
+The traffic is multiplied: each copy contains the same events from different clients (10.1.84.165-7).
+The copies do not affect each other, so each should have the same detections as the original record.
 """
 import argparse
 import bisect
@@ -26,11 +26,11 @@ import replay
 
 TOPICS = {"scan_horizontal": ("conn",), "beaconing": ("conn",),
           "dns_tls": ("dns", "ssl"), "dns_conn": ("dns", "conn")}
-MARK = "\x00"  # místo v předpřipravené zprávě, kam se doplní číslo kopie
+MARK = "\x00"  # the place in a prepared message where the copy number is filled in
 
 
 def base_events(args, topics):
-    """[(čas, topic, klient, zpráva rozdělená v místě pro číslo kopie)]"""
+    """[(time, topic, client, message split at the place for the copy number)]"""
     events = []
     with args.events.open(encoding="utf-8") as f:
         for line in f:
@@ -45,7 +45,7 @@ def base_events(args, topics):
 
 
 def send(args, topics, copies, rate=0):
-    """Pošle namnožené události. Vrátí [(čas záznamu, skutečný čas, posláno událostí)] po heartbeatech."""
+    """Sends the multiplied events. Returns [(record time, real time, events sent)] after the heartbeats."""
     from confluent_kafka import Producer
 
     failed = []
@@ -89,7 +89,7 @@ def send(args, topics, copies, rate=0):
             shown = time.monotonic()
             print(f"  posláno {sent}/{len(events) * copies}", flush=True)
     took = time.monotonic() - began
-    # Závěrečný heartbeat zavře všechna okna.
+    # The final heartbeat closes all windows.
     heartbeat(events[-1][0] + replay.END_MARGIN)
     if producer.flush(60) or failed:
         raise SystemExit(f"Zprávy se nepodařilo doručit: {failed[:1]}")
@@ -98,7 +98,7 @@ def send(args, topics, copies, rate=0):
 
 
 def expected_alerts(args):
-    """Nálezy dávky pro každou kopii provozu."""
+    """Batch detections for each copy of the traffic."""
     result = defaultdict(list)
     for (client, target, port), intervals in compare.read(args.expected).get((args.pattern, ""), {}).items():
         for copy in range(args.copies):
@@ -107,9 +107,9 @@ def expected_alerts(args):
 
 
 def read_alerts(args, enough=0, idle=0.0):
-    """Nálezy zapsané po začátku běhu jako (nález, čas zápisu do Kafky).
+    """Detections written after the start of the run as (detection, time of the write to Kafka).
 
-    Bez enough přečte, co v topicu je; jinak čeká, až jich bude dost nebo idle sekund žádný nepřijde.
+    Without enough it reads what is in the topic; otherwise it waits until there are enough or none arrives for idle seconds.
     """
     from confluent_kafka import Consumer, TopicPartition
 
@@ -145,14 +145,14 @@ def check(args, alerts):
 
 
 def machine():
-    """Počítadla celého virtuálního stroje Dockeru: (čas, využitý čas procesorů, stránky přesunuté do swapu)."""
+    """Counters of the whole Docker virtual machine: (time, used CPU time, pages swapped)."""
     cpu = [int(v) for v in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
     memory = dict(line.split() for line in Path("/proc/vmstat").read_text().splitlines())
     return time.monotonic(), sum(cpu) - cpu[3] - cpu[4], int(memory["pswpin"]) + int(memory["pswpout"])
 
 
 def machine_load(before):
-    """Zátěž od daného okamžiku a okamžitá rychlost procesoru, ať jdou poznat rušené běhy."""
+    """Load since the given moment and the current CPU speed, so that disturbed runs can be recognised."""
     after = machine()
     block, blocks, began = bytes(1 << 16), 0, time.perf_counter()
     while (took := time.perf_counter() - began) < 0.5:
@@ -163,9 +163,9 @@ def machine_load(before):
 
 
 def steady_throughput(args, base, alerts):
-    """Rychlost mezi prvním a posledním nálezem, tedy bez rozjezdu úlohy a zavírání oken na konci.
+    """Rate between the first and the last detection, i.e. without the job start and the closing of windows at the end.
 
-    Nález prozradí, že úloha už zpracovala všechny události do jeho konce a watermarku.
+    A detection shows that the job has already processed all events up to its end and the watermark.
     """
     times = [e[0] for e in base]
     points = [(written, float(r["end_ts"]) + args.watermark) for r, written in alerts]
@@ -232,7 +232,7 @@ def measure_max(args):
 def measure_rate(args):
     while current_job(args)["state"] != "RUNNING" or not experiment.check_running(args):
         time.sleep(0.5)
-    time.sleep(2)  # zdroje se ještě připojují ke Kafce
+    time.sleep(2)  # the sources are still connecting to Kafka
     topics = TOPICS[args.pattern]
     args.copies = max(1, round(args.rate * args.seconds / len(base_events(args, topics))))
     before = machine()
@@ -242,14 +242,14 @@ def measure_rate(args):
     alerts = read_alerts(args, want, idle=20)
     current_job(args)
 
-    # Nález může vzniknout, až watermark dojde na jeho konec, tedy s prvním heartbeatem
-    # aspoň o args.watermark později. Od jeho odeslání se počítá latence.
+    # A detection can appear once the watermark reaches its end, i.e. with the first heartbeat
+    # at least args.watermark later. The latency is counted from the moment it was sent.
     times = [b[0] for b in beats]
     latencies, last = [], (0.0, 0)
     for row, written in alerts:
         i = bisect.bisect_left(times, float(row["end_ts"]) + args.watermark)
         if i == len(beats):
-            continue  # vznikl až závěrečným heartbeatem
+            continue  # caused only by the final heartbeat
         last = max(last, (written, beats[i][2]))
         if beats[i][1] - beats[0][1] >= args.skip:
             latencies.append((written - beats[i][1]) * 1000)
@@ -281,7 +281,7 @@ def measure_state(args):
     load = machine_load(before)
     current_job(args)
     history = experiment.flink(args, f"/jobs/{current_job(args)['jid']}/checkpoints")["history"]
-    # Jen checkpointy pořízené během posílání, prvních 5 s se stav teprve plní.
+    # Only checkpoints made while sending; in the first 5 s the state is still filling up.
     done = [c for c in history if c["status"] == "COMPLETED"
             and began + args.skip <= c["trigger_timestamp"] / 1000 <= finished]
     if len(done) < 3:

@@ -1,6 +1,6 @@
 FROM flink:2.2.0-scala_2.12-java17 AS flink
 
-# Překlad funkce dga_score a úlohy FlinkCEP proti knihovnám z obrazu Flinku
+# Compiles the dga_score function and the FlinkCEP job against the libraries from the Flink image
 FROM eclipse-temurin:17-jdk AS build
 COPY --from=flink /opt/flink/lib /flink-lib
 COPY flink-java /src
@@ -10,7 +10,7 @@ RUN javac -proc:none -encoding UTF-8 -cp "/flink-lib/*" -d /classes $(find /src 
  && jar cf /pdi.jar -C /classes .
 
 FROM flink
-# Verze konektoru musí odpovídat verzi Flinku: <konektor>-<flink>
+# The connector version must match the Flink version: <connector>-<flink>
 ARG KAFKA_CONNECTOR=5.0.0-2.2
 RUN wget -q -P /opt/flink/lib "https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/${KAFKA_CONNECTOR}/flink-sql-connector-kafka-${KAFKA_CONNECTOR}.jar"
 COPY --from=build /pdi.jar /opt/flink/lib/pdi.jar

@@ -1,4 +1,4 @@
--- Horizontální sken: jeden zdroj, stejný port, mnoho cílů.
+-- Horizontal scan: one source, the same port, many targets.
 SELECT 'scan_horizontal' AS `pattern`, 'sql' AS engine, orig_h AS client,
        CAST(NULL AS STRING) AS target, resp_p AS port, CAST(NULL AS STRING) AS domain,
        CAST(COUNT(DISTINCT resp_h) AS DOUBLE) AS score,

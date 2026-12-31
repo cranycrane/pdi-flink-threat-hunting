@@ -1,19 +1,19 @@
-"""Skóre DGA pro jednu doménu. Používá ho trénink i dávka ve Sparku."""
+"""DGA score of a single domain. Used by both the training and the Spark batch job."""
 import json
 import math
 from collections import Counter
 
 import tldextract
 
-# Přibalený seznam koncovek, bez stahování. Bere jen oficiální koncovky, takže
-# z dcky6u1m8u6el.cloudfront.net zbude "cloudfront", ne náhodná subdoména.
+# Bundled suffix list, nothing is downloaded. It uses only the official suffixes, so
+# dcky6u1m8u6el.cloudfront.net becomes "cloudfront", not the random subdomain.
 _extract = tldextract.TLDExtract(cache_dir=None, suffix_list_urls=(), include_psl_private_domains=False)
 NGRAM_SIZES = (2, 3)
 SUFFIXES = sorted(_extract.tlds)
 
 
 def label(domain):
-    """Registrovatelná část domény bez koncovky, nebo None (wpad, 1.2.3.4, *.arpa)."""
+    """The registrable part of a domain without its suffix, or None (wpad, 1.2.3.4, *.arpa)."""
     parts = _extract((domain or "").strip().rstrip(".").lower())
     if not parts.suffix or not parts.domain or parts.suffix.endswith("arpa"):
         return None
@@ -21,7 +21,7 @@ def label(domain):
 
 
 def features(name):
-    """Četnosti znakových n-gramů normované na jednotkovou délku, a délka jména."""
+    """Character n-gram counts normalised to unit length, and the length of the name."""
     text = f"^{name}$"
     counts = Counter(text[i:i + n] for n in NGRAM_SIZES for i in range(len(text) - n + 1))
     norm = math.sqrt(sum(c * c for c in counts.values()))

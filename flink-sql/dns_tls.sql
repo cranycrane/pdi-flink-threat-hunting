@@ -1,5 +1,5 @@
--- DNS dotaz na podezřelou doménu a do 5 minut TLS spojení na vrácenou IP.
--- X nemá podmínku, X*? tedy přeskočí cokoli mezi dotazem a spojením.
+-- A DNS query for a suspicious domain and, within 5 minutes, a TLS connection to the returned IP.
+-- X has no condition, so X*? skips anything between the query and the connection.
 SELECT 'dns_tls' AS `pattern`, 'sql' AS engine, client, server_ip AS target,
        CAST(NULL AS INT) AS port, domain, score, start_ts, end_ts
 FROM dns_tls_events MATCH_RECOGNIZE (

@@ -1,4 +1,4 @@
--- Totéž pro libovolné spojení: starší malware používá HTTP nebo vlastní protokoly.
+-- The same for any connection: older malware uses HTTP or its own protocols.
 SELECT 'dns_conn' AS `pattern`, 'sql' AS engine, client, server_ip AS target,
        CAST(NULL AS INT) AS port, domain, score, start_ts, end_ts
 FROM dns_conn_events MATCH_RECOGNIZE (

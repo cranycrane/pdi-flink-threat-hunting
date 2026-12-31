@@ -4,7 +4,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
-/** Porovná skóre s hodnotami z Pythonu (dga/examples.csv). Při rozdílu sestavení selže. */
+/** Compares the scores with the values from Python (dga/examples.csv). The build fails on a difference. */
 public final class DgaCheck {
     public static void main(String[] args) throws Exception {
         DgaModel model = new DgaModel();

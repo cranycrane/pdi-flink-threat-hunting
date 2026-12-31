@@ -143,7 +143,7 @@ Suspicious domains are recognised by a classifier based on logistic regression, 
 
 This section describes how the experiments were designed and the system they were running on. The summary is shown in @exp. Except for correctness, every measurement was repeated three times. The results are reported as the mean with the standard deviation, or with the range of values in the case of performance, where the individual runs differed significantly.
 
-#tab((auto, 1fr, 1fr, auto), [Summary of the experiments], placement: auto,
+#tab((auto, 1.7fr, 1.2fr, auto), [Summary of the experiments], placement: auto,
   [Experiment], [Variables], [Metrics], [`make` command],
   [Correctness], [None, the whole record], [Precision and recall against Spark], [`compare`],
   [Disorder], [Shuffled (0, 10%) and late (0, 1, 5, 10%) events, watermark delay of 10, 30 and 90 s], [Missed and duplicated detections, detection delay], [`experiment-disorder`],
@@ -183,13 +183,13 @@ During the first measurement, 5 of the 31 detections of DNS→connection were mi
 
 This experiment shows how the detections are affected by events that arrive 60~s late. The results are shown in @disorder.
 
-#figure(image("../results/disorder_recall_en.png", width: 88%), placement: auto, caption: [Recall by the share of shuffled and late events, three repetitions]) <disorder>
+#figure(image("../results/disorder_recall_en.png", width: 78%), placement: auto, caption: [Recall by the share of shuffled and late events, three repetitions]) <disorder>
 
 The results show that the deciding factor is whether the watermark delay is longer than the delay of the events. With 90~s, all detections were found. On the other hand, increasing the delay from 10~s to 30~s did not help, since it is still shorter than 60~s. Shuffling 10% of events by up to 5~s did not cause any missed detections.
 
 The patterns also differ in their sensitivity. With 10% of late events and a watermark delay of 10~s, the recall of scanning was 99%, because it only counts the targets. DNS→TLS reached 83% and DNS→connection 77%. The sequence is lost when any of its two events is late, which corresponds to the expected recall of $0.9 dot 0.9 = 81%$. Beaconing suffers the most with a recall of only 13%, because every missing connection doubles one of the gaps and the coefficient of variation exceeds the threshold.
 
-This completeness comes at the cost of time. Without late events, a detection is reported in 13 to 17~s with a watermark delay of 10~s, while with 90~s it takes 93 to 97~s.
+This completeness comes at the cost of time. Without late events, a detection is reported in 13 to 17~s with a watermark delay of 10~s, 33 to 36~s with 30~s and 93 to 97~s with 90~s.
 
 #include "performance.typ"
 
@@ -197,21 +197,15 @@ This completeness comes at the cost of time. Without late events, a detection is
 
 == Domain Classifier
 
-The classifier incorrectly marks 0.34% of benign domains. The results on known and unknown DGA families are shown in @dgatab.
+The classifier was evaluated on 4,322 domains from known DGA families and 11,790 domains from unknown ones. With known families, it achieved a precision of 97.9%, a recall of 74.7% and ROC AUC of 0.990. With unknown families, the precision was 98.8%, but the recall was only 47.3% and ROC AUC 0.904. It incorrectly marks 0.34% of benign domains.
 
-#tab((1fr, auto, auto, auto, auto), [Results of the classifier on test data with a threshold of 0.9], align: (left, right, right, right, right),
-  [Test set], [Accuracy], [Precision], [Recall], [ROC AUC],
-  [Known families (4,322 domains)], [95.2%], [97.9%], [74.7%], [0.990],
-  [Unknown families (11,790 domains)], [80.3%], [98.8%], [47.3%], [0.904],
-) <dgatab>
-
-The threshold of 0.9 was chosen in favour of precision, because a high number of false alerts would make the system unusable for an analyst. This results in a lower recall, especially for unknown families. The model fails on families that combine real words, since these domains do not look random. On the other hand, it recognised 99.9% of domains of ZLoader, which was not used for training.
+The threshold of 0.9 was chosen in favour of precision, because a high number of false alerts would make the system unusable for an analyst. This results in a lower recall. The model fails on families that combine real words, since these domains do not look random. On the other hand, it recognised 99.9% of domains of ZLoader, which was not used for training.
 
 == Comparison of Flink SQL and FlinkCEP
 
 The main differences between both implementations of the DNS→TLS pattern are summarised in @sqlcep.
 
-#tab((1fr, 1fr, 1fr), [Comparison of the implementations of the DNS→TLS pattern],
+#tab((1fr, 1fr, 1fr), [Comparison of the implementations of the DNS→TLS pattern], placement: auto,
   [Property], [SQL (`MATCH_RECOGNIZE`)], [FlinkCEP (Java)],
   [Lines of code], [13], [86, of which 66 without imports],
   [Skipping events], [Explicitly as `X*?`], [`followedBy`],

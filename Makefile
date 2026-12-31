@@ -23,7 +23,7 @@ SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || 
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek up down sql detect cep events reset replay batch compare experiment-disorder experiment-performance experiment-state report model
+.PHONY: help data pcap zeek up down sql alerts detect cep events reset replay batch compare experiment-disorder experiment-performance experiment-state report model
 
 # $(call zeek,složka logů,cesta k záchytu)
 define zeek
@@ -81,6 +81,7 @@ help:
 	@echo "make up     spustí Kafku a Flink"
 	@echo "make down   zastaví je"
 	@echo "make sql    otevře SQL klienta s připravenými tabulkami"
+	@echo "make alerts vypisuje nálezy, jak přicházejí do Kafky"
 	@echo "make detect spustí všechny vzory v SQL na pozadí (PATTERNS=...)"
 	@echo "make cep    spustí vzor ve FlinkCEP (PATTERN=dns_tls nebo dns_conn)"
 	@echo "make events sloučí logy do $(EVENTS)"
@@ -105,6 +106,9 @@ down:
 
 sql:
 	$(COMPOSE) exec jobmanager ./bin/sql-client.sh -i /opt/flink-sql/tables.sql
+# SELECT v SQL klientovi ukazuje nové nálezy až po checkpointu, tohle hned.
+alerts:
+	$(COMPOSE) exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic alerts --from-beginning
 detect:
 	$(COMPOSE) exec jobmanager sh /opt/flink-sql/submit.sh sql $(PATTERNS)
 cep:

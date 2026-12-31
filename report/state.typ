@@ -24,7 +24,7 @@ This experiment measured how the length of the window affects the size of the st
     table.hline(stroke: 0.9pt),
   ),
   placement: auto,
-  caption: [Size of the checkpointed state and duration of checkpoints by window length, mean ± standard deviation of three runs],
+  caption: [State size and checkpoint duration by window length, mean ± standard deviation of three runs],
 ) <statetab>
 
 The state of scanning grows almost in proportion to the window, because Flink has to remember all targets contacted within it. Beaconing has by far the largest state, more than ten times larger than the other patterns, although a window four times longer increased it only from 8 to 13 MB. A probable reason is that a large part of the state is the time of the last connection of every pair, which does not depend on the window and is never removed. In the case of DNS→connection, the window had no measurable effect, since only queries for suspicious domains wait for a connection and there are few of them.

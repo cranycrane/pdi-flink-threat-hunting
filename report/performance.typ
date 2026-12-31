@@ -12,7 +12,7 @@
 
 == Performance
 
-This experiment measured how many events per second each pattern can process and how quickly a detection is reported. The patterns were running one at a time. The results are shown in @perf.
+This experiment measured how many events per second each pattern can process and how quickly a detection is reported. The patterns were running one at a time. The results are summarised in @perf and the latency is shown in @latency.
 
 #figure(
   table(
@@ -31,6 +31,8 @@ This experiment measured how many events per second each pattern can process and
   placement: auto,
   caption: [Throughput and detection latency, mean and range of three runs, P stands for parallelism],
 ) <perf>
+
+#figure(image("../results/performance_latency_en.png", width: 72%), placement: auto, caption: [Detection latency by input rate and parallelism, logarithmic scale]) <latency>
 
 At 5 thousand events per second, all patterns keep up with the input and report 95% of detections in about one second or less. At 45 thousand events per second and parallelism of 4, the latency of beaconing increased to 2.2--14.1~s and its throughput dropped to 22 thousand events per second in the worst run. This means that it did not keep up with the input. Therefore, beaconing is the *most expensive pattern* under a sustained load. It has to keep a state for every client and target pair, while most of these pairs never become a detection. Scanning is the cheapest one, as it groups the events only by the client and the port.
 

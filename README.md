@@ -45,7 +45,8 @@ Každý vzor v SQL je jeden dotaz ve složce `flink-sql/`:
 | DNS→libovolné spojení na podezřelou doménu | `dns_conn.sql` | `make cep PATTERN=dns_conn` |
 
 - `make detect` spustí všechny vzory v SQL na pozadí, `make detect PATTERNS=beaconing` jen vybrané.
-- `make sql` otevře SQL klienta. Dotaz ze souboru v něm jde pustit přímo, uložené nálezy ukáže `SELECT * FROM alerts;`.
+- `make sql` otevře SQL klienta. Dotaz ze souboru v něm jde pustit přímo, uložené nálezy ukáže `SELECT * FROM alerts;`. Nové nálezy se v něm objeví až po checkpointu, tedy po 30 s.
+- `make alerts` vypisuje nálezy hned, jak přicházejí do Kafky.
 
 SQL i FlinkCEP zapisují nálezy do topicu `alerts`. CEP čte stejný pohled jako SQL varianta a po shodě pokračuje za poslední událostí (`SKIP PAST LAST ROW`), takže se obě liší jen samotným hledáním vzoru.
 

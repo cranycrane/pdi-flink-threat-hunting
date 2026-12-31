@@ -23,14 +23,10 @@ This experiment measured how the length of the window affects the size of the st
     },
     table.hline(stroke: 0.9pt),
   ),
+  placement: auto,
   caption: [Size of the checkpointed state and duration of checkpoints by window length, mean ± standard deviation of three runs],
 ) <statetab>
 
-The following observations can be made from the results:
+The state of scanning grows almost in proportion to the window, because Flink has to remember all targets contacted within it. Beaconing has by far the largest state, more than ten times larger than the other patterns, although a window four times longer increased it only from 8 to 13 MB. A probable reason is that a large part of the state is the time of the last connection of every pair, which does not depend on the window and is never removed. In the case of DNS→connection, the window had no measurable effect, since only queries for suspicious domains wait for a connection and there are few of them.
 
-- *Scanning* -- The state grows almost in proportion to the window, from 0.16 MB for 5 minutes to 0.80 MB for 30 minutes, because Flink has to remember all targets contacted within the window.
-- *Beaconing* -- It has by far the largest state, more than ten times larger than the other patterns. A window four times longer increased it only from 8 to 13 MB. A probable reason is that a large part of the state is the time of the last connection for every client and target pair, which does not depend on the window and is never removed. In a long-running job, this part would grow with every new pair.
-- *DNS→connection* -- The length of the window had no measurable effect. Only queries for suspicious domains wait for a connection and there are few of them. Most of the state is probably formed by events waiting for the watermark.
-- *Checkpoints* -- They take tens of milliseconds for scanning and DNS→connection and hundreds of milliseconds for beaconing. Their duration depends on the pattern rather than on the window, and the differences between windows are smaller than the variability of the measurement.
-
-With the default interval of 30 s, checkpoints are therefore not a limitation for any of the patterns at this rate. The size of the state matters mainly for beaconing, whose window should not be extended without a reason, and the state of inactive pairs should be limited.
+Checkpoints take tens of milliseconds for scanning and DNS→connection and hundreds of milliseconds for beaconing. The differences between windows are smaller than the variability of the measurement. With the default interval of 30~s, checkpoints are not a limitation for any of the patterns at this rate.

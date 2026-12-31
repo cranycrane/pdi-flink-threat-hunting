@@ -1,4 +1,4 @@
-# Data a záchyty se necommitují (jen skripty na jejich stažení)
+# Data and captures are not committed (only the scripts that download them)
 /data/
 *.pcap
 *.pcapng
@@ -17,18 +17,21 @@ __pycache__/
 target/
 *.class
 
-# Spark / Flink lokální běh
+# Local Spark / Flink runs
 spark-warehouse/
 metastore_db/
 derby.log
 
-# Prostředí a editor
+# Submission archive (make submit)
+/odevzdani.zip
+
+# Environment and editor
 .env
 .idea/
 .vscode/
 .DS_Store
 
-# Nálezy stažené z Kafky, vznikají při každém make compare
+# Detections downloaded from Kafka, created by every make compare
 /results/flink.csv
 /results/flink_*.csv
 /results/.experiment_start

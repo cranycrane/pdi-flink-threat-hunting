@@ -9,8 +9,8 @@ x-flink: &flink
     - checkpoints:/opt/flink/checkpoints
     - ../flink-sql:/opt/flink-sql:ro
   environment:
-    # Stav úloh leží na haldě. Výchozí nastavení jí dá jen 384 MB a zbytek nechá
-    # RocksDB, které se tu nepoužívá; velký beaconing pak paměť zahltí.
+    # Job state lives on the heap. The default settings give it only 384 MB and leave the rest to
+    # RocksDB, which is not used here; a large beaconing job then runs out of memory.
     FLINK_PROPERTIES: |
       jobmanager.rpc.address: jobmanager
       taskmanager.numberOfTaskSlots: 4
@@ -71,7 +71,7 @@ services:
     deploy:
       replicas: 2
 
-  # Spouští se jen přes make (docker compose run), ne společně s clusterem.
+  # Started only through make (docker compose run), not together with the cluster.
   replayer:
     build: ../replayer
     image: pdi-replayer
@@ -81,6 +81,17 @@ services:
     volumes:
       - ../data:/data
       - ../results:/results
+
+  # Web demo (make demo), runs in the replayer image.
+  demo:
+    image: pdi-replayer
+    profiles: [tools]
+    entrypoint: ["python", "/demo/server.py"]
+    init: true
+    ports: ["127.0.0.1:8090:8000"]
+    volumes:
+      - ../demo:/demo:ro
+      - ../data:/data:ro
 
   plot:
     build: ../experiments

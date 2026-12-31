@@ -1,0 +1,1 @@
+The goal of this project is to find out whether stream processing in Apache Flink can replace batch analysis of network logs in threat hunting. Three patterns were implemented, namely beaconing, scanning and a DNS query for a generated domain followed by a connection. The sequence pattern was implemented both in Flink SQL and in the FlinkCEP library.

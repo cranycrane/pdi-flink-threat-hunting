@@ -23,7 +23,7 @@ SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || 
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek up down sql detect cep events reset replay batch compare experiment-disorder experiment-performance model
+.PHONY: help data pcap zeek up down sql detect cep events reset replay batch compare experiment-disorder experiment-performance experiment-state report model
 
 # $(call zeek,složka logů,cesta k záchytu)
 define zeek
@@ -89,7 +89,9 @@ help:
 	@echo "make batch  spočítá referenční výsledky ve Sparku"
 	@echo "make compare porovná nálezy Flinku s dávkou"
 	@echo "make experiment-disorder  vliv pozdních událostí, asi 2,5 h (QUICK=1 jen zkouška)"
-	@echo "make experiment-performance  propustnost a latence vzorů, několik hodin (QUICK=1 jen zkouška)"
+	@echo "make experiment-performance  propustnost a latence vzorů, asi 1 h (QUICK=1 jen zkouška)"
+	@echo "make experiment-state  velikost stavu podle délky okna, asi 20 min"
+	@echo "make report  sestaví technickou zprávu do report/report.pdf"
 	@echo "make model  natrénuje klasifikátor DGA (hotový model je v Gitu)"
 
 data: zeek
@@ -129,6 +131,13 @@ experiment-disorder: $(EVENTS) up
 	bash experiments/disorder.sh $(if $(QUICK),quick)
 experiment-performance: $(EVENTS) up
 	bash experiments/performance.sh $(if $(QUICK),quick)
+experiment-state: $(EVENTS) up
+	bash experiments/state.sh
+
+# Zpráva v Typstu; použije nainstalovaný typst, jinak obraz v Dockeru. Šablonu si stáhne sama.
+TYPST := $(shell command -v typst || echo "docker run --rm --entrypoint typst -v \"$(CURDIR):/work\" -w /work ghcr.io/typst/typst:0.13.1")
+report:
+	$(TYPST) compile --root . report/main.typ report/report.pdf
 
 $(TRANCO):
 	@mkdir -p $(@D)

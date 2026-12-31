@@ -8,6 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import matplotlib
+import matplotlib.text
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -20,6 +21,51 @@ CONDITIONS = {(0.0, 0.0): "v pořádku", (0.1, 0.0): "10 %\nzpřeházeno", (0.0,
 SERIES = [("scan_horizontal", "sql", "Skenování, SQL"), ("dns_tls", "sql", "DNS→TLS, SQL"),
           ("dns_conn", "sql", "DNS→spojení, SQL"), ("beaconing", "sql", "Beaconing, SQL"),
           ("dns_tls", "cep", "DNS→TLS, CEP"), ("dns_conn", "cep", "DNS→spojení, CEP")]
+
+
+# Grafy vznikají česky a anglicky (přípona _en) pro technickou zprávu.
+ENGLISH = {
+    "v pořádku": "in order", "10 %\nzpřeházeno": "10%\nshuffled", "1 %\npozdě": "1%\nlate",
+    "5 %\npozdě": "5%\nlate", "10 %\npozdě": "10%\nlate",
+    "Skenování, SQL": "Scan, SQL", "DNS→spojení, SQL": "DNS→conn, SQL", "DNS→spojení, CEP": "DNS→conn, CEP",
+    "Čekání (watermark)": "Watermark delay", "Recall vůči dávce (%)": "Recall against batch (%)",
+    "Kolik nálezů proud zachytí, když události přicházejí pozdě": "Detections found by the stream when events arrive late",
+    "Průměr ± směrodatná odchylka z opakování, pozdní události o 60 s": "Mean ± standard deviation, late events delayed by 60 s",
+    "Medián zpoždění nálezu (s v čase záznamu)": "Median detection delay (s of record time)",
+    "Jak dlouho se na nález čeká": "Detection delay by watermark delay",
+    "Události v pořádku, od konce okna nebo od spojení, průměr ± sm. odch.":
+        "Events in order, from window end or connection, mean ± SD",
+    "tisíc událostí za sekundu": "thousand events per second", "Paralelita": "Parallelism",
+    "Kolik událostí za sekundu vzor nejvýš zvládne": "Maximum throughput of each pattern",
+    "Data připravená předem v Kafce, každý vzor běží sám, průměr ± směrodatná odchylka":
+        "Data preloaded in Kafka, each pattern runs alone, mean ± standard deviation",
+    "Latence, 95. percentil (ms)": "Latency, 95th percentile (ms)",
+    "Vstupní rychlost (tisíc událostí za sekundu)": "Input rate (thousand events per second)",
+    "Za jak dlouho po příchodu dat vznikne nález": "Detection latency by input rate and parallelism",
+    "Do této doby od příchodu potřebných dat přijde 95 % nálezů, průměr ± sm. odch.":
+        "95% of detections arrive within this time after the necessary data, mean ± SD",
+    "Největší stav (MB)": "Maximum state (MB)", "Trvání checkpointu (ms)": "Checkpoint duration (ms)",
+    "Délka okna (min)": "Window length (min)",
+    "Kolik si vzor musí pamatovat podle délky okna": "State size and checkpoint duration by window length",
+    "Úplný checkpoint každou sekundu, 15 tisíc událostí za sekundu, průměr ± směrodatná odchylka":
+        "Full checkpoint every second, 15 thousand events per second, mean ± standard deviation",
+}
+
+
+def save(fig, path):
+    """Uloží graf česky a pak s přeloženými popisky do souboru s příponou _en."""
+    fig.savefig(path, dpi=200)
+    for label in fig.findobj(matplotlib.text.Text):
+        if label.get_text() in ENGLISH:
+            label.set_text(ENGLISH[label.get_text()])
+    for ax in fig.axes:
+        labels = [t.get_text() for t in ax.get_xticklabels()]
+        if any(t in ENGLISH for t in labels):
+            ax.set_xticks(ax.get_xticks(), [ENGLISH.get(t, t) for t in labels])
+        labels = [t.get_text() for t in ax.get_yticklabels()]
+        if any(t in ENGLISH for t in labels):
+            ax.set_yticks(ax.get_yticks(), [ENGLISH.get(t, t) for t in labels])
+    fig.savefig(path.with_name(f"{path.stem}_en{path.suffix}"), dpi=200)
 
 
 def mean_sd(values):
@@ -62,7 +108,7 @@ def finish(fig, title, subtitle, handles, path):
     legend = fig.legend(*handles, title="Čekání (watermark)", loc="upper right", ncols=3, frameon=False,
                         fontsize=9.5, labelcolor=INK, bbox_to_anchor=(0.995, 1.0))
     legend.get_title().set_color(MUTED)
-    fig.savefig(path, dpi=200)
+    save(fig, path)
     plt.close(fig)
 
 
@@ -124,7 +170,7 @@ def main():
     summary(data, outputs[2])
     if os.getuid() == 0:
         owner = source.parent.stat()
-        for path in outputs:
+        for path in outputs[0].parent.glob("disorder_*"):
             os.chown(path, owner.st_uid, owner.st_gid)
     print("Hotovo: " + ", ".join(p.name for p in outputs))
 

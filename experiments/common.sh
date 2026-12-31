@@ -21,6 +21,25 @@ submit() {
 }
 # Ukáže, který kontejner spadl; kód 137 obvykle znamená nedostatek paměti.
 show_containers() { echo "Stav kontejnerů:"; compose ps -a --format '{{.Service}}: {{.Status}}'; }
+# TaskManager bez paměti může přestat odpovídat, i když kontejner běží, proto se Flink založí znovu.
+restart_cluster() {
+  echo "Restartuju Flink"
+  quietly compose up -d && quietly compose up -d --force-recreate jobmanager taskmanager
+}
+# Na baterii může Mac běžet pomaleji a měření by nešla srovnat. Jinde než na Macu nic nedělá.
+wait_for_power() {
+  command -v pmset >/dev/null || return 0
+  local told=no problem
+  while :; do
+    problem=""
+    if pmset -g batt | grep "Battery Power" >/dev/null; then problem="připoj nabíječku"; fi
+    if pmset -g | grep -E "^ *(lowpowermode|powermode) +1" >/dev/null; then problem="vypni režim nízké spotřeby"; fi
+    [ -n "$problem" ] || return 0
+    [ "$problem" = "$told" ] || echo "Měření čeká: $problem"
+    told=$problem
+    sleep 10
+  done
+}
 # environment soubor "řádky o nastavení"
 environment() {
   {

@@ -1,0 +1,2 @@
+pattern,engine,parallelism,rate,repeat,sent_rate,throughput,latency_median,latency_p95,measured_alerts,expected,found,duplicates,recall,precision,cpu_used,swap_mb,cpu_speed
+scan_horizontal,sql,4,5000,1,5000,4956,229.3,318.6,194,266,266,0,1.0,1.0,2.91,0.0,1326

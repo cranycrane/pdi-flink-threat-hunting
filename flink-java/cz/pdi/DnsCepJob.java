@@ -28,7 +28,9 @@ import org.apache.flink.util.Collector;
  */
 public final class DnsCepJob {
     private static final double THRESHOLD = 0.9;
-    private static final Duration WITHIN = Duration.ofMinutes(5);
+    /** Délku okna v minutách mění experiment se stavem proměnnou prostředí WINDOW. */
+    private static final Duration WITHIN = Duration.ofMinutes(
+            Long.parseLong(System.getenv().getOrDefault("WINDOW", "5")));
 
     static final TypeInformation<Row> ALERT = Types.ROW_NAMED(
             new String[] {"pattern", "engine", "client", "target", "port", "domain", "score", "start_ts", "end_ts"},

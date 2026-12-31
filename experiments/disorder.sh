@@ -58,8 +58,7 @@ for repeat in "${REPEATS[@]}"; do
       echo "[$number/$total] opakování $repeat, watermark $watermark s, zpřeházeno $ooo, pozdě $late"
       if [ "$warm" = no ] || ! run_once "/results/$OUT"; then
         show_containers
-        echo "Spouštím chybějící kontejnery a zkouším běh ještě jednou"
-        compose up -d
+        restart_cluster
         warm=no
         { warm_up && run_once "/results/$OUT"; } || { echo "Běh selhal i podruhé."; show_containers; exit 1; }
       fi

@@ -8,10 +8,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FixedLocator, NullLocator
 
-from plot import INK, MUTED, SERIES, mean_sd, style
+from plot import INK, MUTED, SERIES, mean_sd, save, style
 
 # Paralelita je uspořádaná veličina, proto jeden odstín od světlé po tmavou.
-PARALLELISM = {1: ("#84b9f3", "o"), 2: ("#257de0", "s"), 4: ("#0f4a96", "D")}
+PARALLELISM = {1: ("#84b9f3", "o"), 4: ("#0f4a96", "D")}
 
 
 def load(path, keys, columns):
@@ -62,21 +62,21 @@ def throughput_plot(data, path):
     fig.tight_layout(rect=(0, 0, 1, 0.9), h_pad=2)
     titles(fig, "Kolik událostí za sekundu vzor nejvýš zvládne",
            "Data připravená předem v Kafce, každý vzor běží sám, průměr ± směrodatná odchylka")
-    fig.savefig(path, dpi=200)
+    save(fig, path)
     plt.close(fig)
 
 
 def latency_plot(data, path):
-    fig, axes = grid("Medián latence (ms)", "Vstupní rychlost (tisíc událostí za sekundu)")
+    fig, axes = grid("Latence, 95. percentil (ms)", "Vstupní rychlost (tisíc událostí za sekundu)")
     rates = sorted({key[3] for key in data})
     for ax, (pattern, engine, _) in zip(axes.flat, SERIES):
-        for offset, (parallelism, (color, marker)) in zip((-0.08, 0, 0.08), PARALLELISM.items()):
+        for offset, (parallelism, (color, marker)) in zip((-0.06, 0.06), PARALLELISM.items()):
             measured = [i for i, r in enumerate(rates) if (pattern, engine, parallelism, r) in data]
-            stats = [mean_sd(data[pattern, engine, parallelism, rates[i]]["latency_median"]) for i in measured]
+            stats = [mean_sd(data[pattern, engine, parallelism, rates[i]]["latency_p95"]) for i in measured]
             errorbar(ax, [i + offset for i in measured], stats, color, marker, "-", label=str(parallelism))
         ax.set_xticks(range(len(rates)), [f"{r / 1000:g}" for r in rates])
         ax.set_xlim(-0.3, len(rates) - 0.7)
-    values = [v for series in data.values() for v in series["latency_median"]]
+    values = [v for series in data.values() for v in series["latency_p95"]]
     if max(values) > 20 * min(values):  # při přetížení latence vyskočí řádově
         axes[0, 0].set_yscale("log")
         low, high = axes[0, 0].get_ylim()
@@ -90,11 +90,11 @@ def latency_plot(data, path):
         axes[0, 0].set_ylim(bottom=0)
     fig.tight_layout(rect=(0, 0, 1, 0.9), h_pad=2)
     titles(fig, "Za jak dlouho po příchodu dat vznikne nález",
-           "Od události, která dovolí nález uzavřít, do zápisu do Kafky, průměr ± sm. odch.")
+           "Do této doby od příchodu potřebných dat přijde 95 % nálezů, průměr ± sm. odch.")
     legend = fig.legend(*axes[0, 0].get_legend_handles_labels(), title="Paralelita", loc="upper right", ncols=3,
                         frameon=False, fontsize=9.5, labelcolor=INK, bbox_to_anchor=(0.995, 1.0))
     legend.get_title().set_color(MUTED)
-    fig.savefig(path, dpi=200)
+    save(fig, path)
     plt.close(fig)
 
 
@@ -112,7 +112,7 @@ def summary(tables, path):
 
 def main():
     folder = Path(sys.argv[1])
-    limits = load(folder / "performance_max.csv", ["parallelism"], ["throughput", "seconds", "recall"])
+    limits = load(folder / "performance_max.csv", ["parallelism"], ["throughput", "total_throughput", "seconds", "recall"])
     rates = load(folder / "performance_rate.csv", ["parallelism", "rate"],
                  ["sent_rate", "throughput", "latency_median", "latency_p95", "recall"])
     outputs = [folder / f"performance_{n}" for n in ("throughput.png", "latency.png", "summary.csv")]
@@ -121,7 +121,7 @@ def main():
     summary({"max": limits, "rate": rates}, outputs[2])
     if os.getuid() == 0:
         owner = folder.stat()
-        for path in outputs:
+        for path in outputs[0].parent.glob("performance_*"):
             os.chown(path, owner.st_uid, owner.st_gid)
     print("Hotovo: " + ", ".join(p.name for p in outputs))
 

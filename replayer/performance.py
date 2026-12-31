@@ -4,6 +4,7 @@
   cancel  zruší běžící úlohy, data v topicích nechá
   max     počká, až úloha zpracuje celé topicy, a spočítá propustnost
   rate    posílá události stálou rychlostí a měří latenci nálezů
+  state   posílá události stejně a měří velikost stavu a checkpointy
 
 Provoz se namnoží: každá kopie jsou stejné události od jiných klientů (10.1.84.165-7).
 Kopie se navzájem neovlivňují, takže každá má mít stejné nálezy jako původní záznam.
@@ -11,6 +12,7 @@ Kopie se navzájem neovlivňují, takže každá má mít stejné nálezy jako p
 import argparse
 import bisect
 import csv
+import hashlib
 import json
 import statistics
 import time
@@ -142,6 +144,39 @@ def check(args, alerts):
     return {k: result[k] for k in ("expected", "found", "duplicates", "recall", "precision")}
 
 
+def machine():
+    """Počítadla celého virtuálního stroje Dockeru: (čas, využitý čas procesorů, stránky přesunuté do swapu)."""
+    cpu = [int(v) for v in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+    memory = dict(line.split() for line in Path("/proc/vmstat").read_text().splitlines())
+    return time.monotonic(), sum(cpu) - cpu[3] - cpu[4], int(memory["pswpin"]) + int(memory["pswpout"])
+
+
+def machine_load(before):
+    """Zátěž od daného okamžiku a okamžitá rychlost procesoru, ať jdou poznat rušené běhy."""
+    after = machine()
+    block, blocks, began = bytes(1 << 16), 0, time.perf_counter()
+    while (took := time.perf_counter() - began) < 0.5:
+        hashlib.sha256(block).digest()
+        blocks += 1
+    return {"cpu_used": round((after[1] - before[1]) / 100 / (after[0] - before[0]), 2),
+            "swap_mb": round((after[2] - before[2]) / 256, 1), "cpu_speed": round(blocks / 16 / took)}
+
+
+def steady_throughput(args, base, alerts):
+    """Rychlost mezi prvním a posledním nálezem, tedy bez rozjezdu úlohy a zavírání oken na konci.
+
+    Nález prozradí, že úloha už zpracovala všechny události do jeho konce a watermarku.
+    """
+    times = [e[0] for e in base]
+    points = [(written, float(r["end_ts"]) + args.watermark) for r, written in alerts]
+    points = [p for p in points if p[1] <= times[-1]]
+    if len(points) < 2:
+        return ""
+    (began, start), (finished, end) = min(points), max(points)
+    events = (bisect.bisect(times, end) - bisect.bisect(times, start)) * args.copies
+    return round(events / (finished - began)) if finished > began and events > 0 else ""
+
+
 def append(args, row):
     new = not args.out.exists()
     with args.out.open("a", newline="", encoding="utf-8") as f:
@@ -176,18 +211,22 @@ def current_job(args):
 
 
 def measure_max(args):
-    deadline = time.monotonic() + args.timeout
+    deadline, before = time.monotonic() + args.timeout, machine()
     while (job := current_job(args))["state"] != "FINISHED":
         if time.monotonic() > deadline:
             raise SystemExit(f"Úloha neskončila do {args.timeout:g} s")
         time.sleep(0.5)
     seconds = (job["timestamps"]["FINISHED"] - job["timestamps"]["RUNNING"]) / 1000
-    events = len(base_events(args, TOPICS[args.pattern])) * args.copies
-    result = check(args, read_alerts(args))
+    load = machine_load(before)
+    base = base_events(args, TOPICS[args.pattern])
+    events = len(base) * args.copies
+    alerts = read_alerts(args)
+    result, steady = check(args, alerts), steady_throughput(args, base, alerts)
     append(args, {"pattern": args.pattern, "engine": args.engine, "parallelism": args.parallelism,
                   "repeat": args.repeat, "events": events, "seconds": round(seconds, 3),
-                  "throughput": round(events / seconds), **result})
-    print(f"  {events} událostí za {seconds:.1f} s = {events / seconds:.0f}/s, recall {result['recall']:.1%}")
+                  "total_throughput": round(events / seconds), "throughput": steady, **result, **load})
+    print(f"  {events} událostí za {seconds:.1f} s, po rozjezdu {steady}/s, recall {result['recall']:.1%}, "
+          f"procesor {load['cpu_used']} jader, rychlost {load['cpu_speed']} MB/s, swap {load['swap_mb']} MB")
 
 
 def measure_rate(args):
@@ -196,7 +235,9 @@ def measure_rate(args):
     time.sleep(2)  # zdroje se ještě připojují ke Kafce
     topics = TOPICS[args.pattern]
     args.copies = max(1, round(args.rate * args.seconds / len(base_events(args, topics))))
+    before = machine()
     beats, sent_rate = send(args, topics, args.copies, args.rate)
+    load = machine_load(before)
     want = sum(len(v) for v in expected_alerts(args).values())
     alerts = read_alerts(args, want, idle=20)
     current_job(args)
@@ -221,10 +262,40 @@ def measure_rate(args):
            "throughput": round(last[1] / (last[0] - beats[0][1])),
            "latency_median": round(statistics.median(latencies), 1),
            "latency_p95": round(latencies[int(0.95 * (len(latencies) - 1))], 1),
-           "measured_alerts": len(latencies), **result}
+           "measured_alerts": len(latencies), **result, **load}
     append(args, row)
     print(f"  posíláno {row['sent_rate']}/s, zpracováno {row['throughput']}/s, latence medián "
           f"{row['latency_median']:.0f} ms, p95 {row['latency_p95']:.0f} ms, recall {result['recall']:.1%}")
+
+
+def measure_state(args):
+    while current_job(args)["state"] != "RUNNING" or not experiment.check_running(args):
+        time.sleep(0.5)
+    time.sleep(2)
+    base = len(base_events(args, TOPICS[args.pattern]))
+    args.copies = max(1, round(args.rate * args.seconds / base))
+    before = machine()
+    began = time.time()
+    _, sent_rate = send(args, TOPICS[args.pattern], args.copies, args.rate)
+    finished = time.time()
+    load = machine_load(before)
+    current_job(args)
+    history = experiment.flink(args, f"/jobs/{current_job(args)['jid']}/checkpoints")["history"]
+    # Jen checkpointy pořízené během posílání, prvních 5 s se stav teprve plní.
+    done = [c for c in history if c["status"] == "COMPLETED"
+            and began + args.skip <= c["trigger_timestamp"] / 1000 <= finished]
+    if len(done) < 3:
+        raise SystemExit(f"Dokončily se jen {len(done)} checkpointy")
+    sizes = [c["state_size"] / 1e6 for c in done]
+    durations = [c["end_to_end_duration"] for c in done]
+    row = {"pattern": args.pattern, "engine": args.engine, "window": args.window, "repeat": args.repeat,
+           "copies": args.copies, "events": base * args.copies, "sent_rate": round(sent_rate),
+           "checkpoints": len(done), "state_mean_mb": round(statistics.mean(sizes), 3),
+           "state_max_mb": round(max(sizes), 3), "duration_mean_ms": round(statistics.mean(durations), 1),
+           "duration_max_ms": max(durations), **load}
+    append(args, row)
+    print(f"  stav průměrně {row['state_mean_mb']:.1f} MB, nejvýš {row['state_max_mb']:.1f} MB, "
+          f"checkpoint {row['duration_mean_ms']:.0f} ms ({len(done)} checkpointů)")
 
 
 def main():
@@ -240,14 +311,18 @@ def main():
     c.add_argument("--copies", type=int, required=True)
     c.set_defaults(run=load)
     commands.add_parser("cancel").set_defaults(run=cancel)
-    for name, run in (("max", measure_max), ("rate", measure_rate)):
+    for name, run in (("max", measure_max), ("rate", measure_rate), ("state", measure_state)):
         c = commands.add_parser(name)
         c.add_argument("--pattern", choices=TOPICS, required=True)
         c.add_argument("--engine", choices=("sql", "cep"), required=True)
         c.add_argument("--parallelism", type=int, required=True)
         c.add_argument("--repeat", type=int, required=True)
-        c.add_argument("--expected", type=Path, required=True)
+        if name == "state":
+            c.add_argument("--window", type=int, required=True, help="délka okna v minutách, jen do výsledků")
+        else:
+            c.add_argument("--expected", type=Path, required=True)
         c.add_argument("--out", type=Path, required=True)
+        c.add_argument("--watermark", type=float, default=10)
         c.set_defaults(run=run, jobs=1)
         if name == "max":
             c.add_argument("--copies", type=int, required=True)
@@ -255,7 +330,6 @@ def main():
         else:
             c.add_argument("--rate", type=int, required=True, help="událostí za sekundu")
             c.add_argument("--seconds", type=float, default=30, help="přibližná délka posílání")
-            c.add_argument("--watermark", type=float, default=10)
             c.add_argument("--skip", type=float, default=5, help="kolik sekund náběhu vynechat z latence")
     args = p.parse_args()
     try:

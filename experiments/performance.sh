@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # Experiment: propustnost a latence jednotlivých vzorů podle vstupní rychlosti a paralelity.
 # Přerušený experiment po novém spuštění pokračuje, hotové běhy přeskočí.
-# S parametrem quick proběhnou jen čtyři zkušební běhy.
+# S parametrem quick proběhnou jen šest zkušebních běhů s paralelitou 1, ty mají na paměť největší nároky.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . experiments/common.sh
 
-COPIES=100    # kolikrát se namnoží 2 hodiny záznamu při měření propustnosti
+COPIES=30     # kolikrát se namnoží 2 hodiny záznamu při měření propustnosti
 SERIES=(scan_horizontal:sql beaconing:sql dns_tls:sql dns_conn:sql dns_tls:cep dns_conn:cep)
-MAX_PARALLELISM=(1 2 4)
+MAX_PARALLELISM=(1 4)
 # Latence: vstupní rychlost (událostí/s) a paralelita
-RATES=("5000 2" "15000 2" "45000 1" "45000 2" "45000 4")
+RATES=("5000 4" "45000 4" "45000 1")
 REPEATS=(1 2 3)
+SECONDS_PER_RUN=15
 NAME=performance
 if [ "${1:-}" = quick ]; then
-  SERIES=(scan_horizontal:sql dns_conn:cep); MAX_PARALLELISM=(2); RATES=("45000 2"); REPEATS=(1)
+  SERIES=(scan_horizontal:sql beaconing:sql dns_conn:cep); MAX_PARALLELISM=(1); RATES=("45000 1"); REPEATS=(1)
   NAME=performance_quick
   rm -f "results/${NAME}_max.csv" "results/${NAME}_rate.csv"
 fi
 environment results/performance_environment.txt "propustnost: prvních 2 h záznamu, $COPIES kopií předem v Kafce
-latence: stálá rychlost asi 30 s, watermark 10 s, prvních 5 s vynecháno
-flink: 2 TaskManagery po 4 slotech, topicy po 4 partitions, checkpoint po 30 s"
+latence: stálá rychlost asi $SECONDS_PER_RUN s, watermark 10 s, prvních 5 s vynecháno
+flink: 2 TaskManagery po 4 slotech, topicy po 4 partitions, checkpoint po 30 s
+paměť: TaskManager 2200 MB, spravovaná část 15 %"
 
 run_max() {
   quietly tool performance.py cancel || return 1
@@ -32,7 +34,7 @@ run_rate() {
   quietly tool experiment.py clean || return 1
   submit "PARALLELISM=$parallelism" "$engine" "$pattern" || return 1
   tool performance.py rate --pattern "$pattern" --engine "$engine" --parallelism "$parallelism" \
-    --rate "$rate" --repeat "$repeat" --expected /results/expected_2h.csv --out "$1"
+    --rate "$rate" --seconds $SECONDS_PER_RUN --repeat "$repeat" --expected /results/expected_2h.csv --out "$1"
 }
 load() { echo "Plním Kafku pro měření propustnosti"; tool performance.py load --copies $COPIES; }
 nothing() { :; }
@@ -49,16 +51,22 @@ attempt() {
   fi
   $2 "$3"
 }
-measured=0 spent=0
+measured=0 spent=0 failed=0 in_row=0
 step() {
+  wait_for_power
   local started=$SECONDS
   if ! attempt "$@"; then
     show_containers
-    echo "Spouštím chybějící kontejnery a zkouším běh ještě jednou"
-    compose up -d
     ready=no
-    attempt "$@" || { echo "Běh selhal i podruhé."; show_containers; exit 1; }
+    if ! restart_cluster || ! attempt "$@"; then
+      echo "Běh selhal i podruhé, vynechávám ho"; show_containers
+      ready=no failed=$((failed + 1)) in_row=$((in_row + 1))
+      [ $in_row -lt 3 ] || { echo "Tři běhy po sobě selhaly, končím"; exit 1; }
+      restart_cluster || true
+      return 0
+    fi
   fi
+  in_row=0
   measured=$((measured + 1)); spent=$((spent + SECONDS - started))
   echo "  trvalo $((SECONDS - started)) s"
 }
@@ -92,9 +100,12 @@ for repeat in "${REPEATS[@]}"; do
 done
 quietly tool experiment.py clean  # uvolní místo v Kafce
 
+if [ $failed -gt 0 ]; then
+  echo "Nepodařilo se $failed běhů. Nové spuštění zkusí jen ty."; exit 1
+fi
 if [ $NAME = performance ]; then
   compose run --rm -T --entrypoint python plot /app/plot_performance.py /results </dev/null
 elif [ $measured -gt 0 ]; then
-  echo "Celé měření má 144 běhů, odhad $(( (144 * spent / measured + 1800) / 3600 )) h"
+  echo "Celé měření má 90 běhů, odhad $((90 * spent / measured / 60)) min"
 fi
 echo "Výsledky jsou v results/${NAME}_max.csv a results/${NAME}_rate.csv"

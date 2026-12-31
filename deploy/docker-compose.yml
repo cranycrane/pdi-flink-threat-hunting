@@ -9,9 +9,15 @@ x-flink: &flink
     - checkpoints:/opt/flink/checkpoints
     - ../flink-sql:/opt/flink-sql:ro
   environment:
+    # Stav úloh leží na haldě. Výchozí nastavení jí dá jen 384 MB a zbytek nechá
+    # RocksDB, které se tu nepoužívá; velký beaconing pak paměť zahltí.
     FLINK_PROPERTIES: |
       jobmanager.rpc.address: jobmanager
       taskmanager.numberOfTaskSlots: 4
+      taskmanager.memory.process.size: 2200m
+      taskmanager.memory.managed.fraction: 0.15
+      taskmanager.jvm-exit-on-oom: true
+      jobmanager.memory.process.size: 1200m
       parallelism.default: 2
       execution.checkpointing.interval: 30s
       execution.checkpointing.dir: file:///opt/flink/checkpoints

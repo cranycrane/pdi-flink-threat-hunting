@@ -11,6 +11,8 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
+RUNS = [(p, "sql") for p in ("scan_horizontal", "scan_vertical", "beaconing", "dns_tls", "dns_conn")] + [
+    ("dns_tls", "cep"), ("dns_conn", "cep")]
 COLUMNS = ("pattern", "engine", "client", "target", "port", "domain", "score", "start_ts", "end_ts")
 
 
@@ -121,6 +123,8 @@ def report(args):
     runs = sorted(found)
     # Vzor, který dávka našla a SQL vůbec ne, nesmí z tabulky potichu zmizet.
     runs += [(p, "sql") for p, _ in expected if (p, "sql") not in found]
+    if args.all:
+        runs += [r for r in RUNS if r not in runs]
     lines = [{"pattern": p, "engine": e, **compare(expected.get((p, ""), {}), found.get((p, e), {}))}
              for p, e in sorted(runs)]
     with args.out.open("w", newline="", encoding="utf-8") as f:
@@ -165,6 +169,7 @@ def main():
     c.add_argument("--found", type=Path, default=Path("/results/flink.csv"))
     c.add_argument("--synthetic", type=Path, default=Path("/data/replay/synthetic.csv"))
     c.add_argument("--out", type=Path, default=Path("/results/correctness.csv"))
+    c.add_argument("--all", action="store_true", help="vypsat i vzory bez jediného nálezu")
     c.set_defaults(run=report)
     args = p.parse_args()
     args.run(args)

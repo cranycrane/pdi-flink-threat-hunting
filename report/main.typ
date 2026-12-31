@@ -88,7 +88,7 @@ The whole solution runs in Docker Compose with one Kafka broker, one JobManager 
 - *Domain score* -- The classifier is implemented as a Java function, because Python functions can not be called inside `MATCH_RECOGNIZE`. Every build verifies that it returns the same score as the original Python model.
 - *Comparison* -- Detections of all patterns are written to one topic in a common format and compared with the output of Spark.
 
-The input consists of five malicious captures and one benign capture @ctu @mta, which were processed by Zeek @zeek. In total, there are 147,466 events with a length of 19.4 hours. The number of events in each capture is shown in @data.
+The input consists of five malicious captures and two benign captures @ctu @mta, which were processed by Zeek @zeek. The second benign capture, CTU-Normal-7, contains 21 minutes of peer-to-peer (P2P) traffic from Linux (2,810 conn, 1,075 dns and 93 ssl events). It was evaluated separately and only for correctness. The remaining captures were merged into one record, which was used in all experiments. In total, it has 147,466 events with a length of 19.4 hours. The number of events in each capture is shown in @data.
 
 #tab((auto, 1fr, auto, auto, auto), [Number of events by capture and type of log], align: (left, left, right, right, right),
   [Capture], [Content], [conn], [dns], [ssl],
@@ -177,6 +177,8 @@ All 20 correct synthetic cases were detected and none of the 20 incorrect ones w
 
 During the first measurement, 5 of the 31 detections of DNS→connection were missing, all of them from a single partition. The most probable cause is the `table.exec.source.idle-timeout` setting, which excludes a silent partition from the watermark. After it was replaced with the empty messages sent by the replayer, the results were identical.
 
+*Benign traffic.* No detection came from the real traffic of CTU-Normal-20. In CTU-Normal-7, Flink again found exactly the same detections as Spark, namely 65 windows of beaconing and nothing for the other patterns. These are 15 false alerts, one for each pair of computers, because the P2P client contacts its peers approximately once a minute. The regularity itself is therefore not sufficient to recognise malware, and known P2P clients would have to be excluded.
+
 *Example of a traced detection.* The DNS→connection pattern detected real traffic of the ZLoader malware. The computer 10.201.9.102 queried the domain `snnmnkxdhflwgthqismb.com` (score 0.999) at 00:02:26.8 and connected to the returned address 188.68.221.239 on port 80 after 0.43~s. In the Zeek logs, these events correspond to the records with `uid` CPyFIv2OS7lCa3xmuc (dns) and ChR17j31kJjebNidKi (conn).
 
 == Late and Out-of-order Events
@@ -185,7 +187,7 @@ This experiment shows how the detections are affected by events that arrive 60~s
 
 #figure(image("../results/disorder_recall_en.png", width: 78%), placement: auto, caption: [Recall by the share of shuffled and late events, three repetitions]) <disorder>
 
-The results show that the deciding factor is whether the watermark delay is longer than the delay of the events. With 90~s, all detections were found. On the other hand, increasing the delay from 10~s to 30~s did not help, since it is still shorter than 60~s. Shuffling 10% of events by up to 5~s did not cause any missed detections.
+The results show that the deciding factor is whether the watermark delay is longer than the delay of the events. With 90~s, all detections were found. On the other hand, increasing the delay from 10~s to 30~s did not help, since it is still shorter than 60~s. Shuffling 10% of events by up to 5~s did not cause any missed detections. No detection was duplicated in any of the runs.
 
 The patterns also differ in their sensitivity. With 10% of late events and a watermark delay of 10~s, the recall of scanning was 99%, because it only counts the targets. DNS→TLS reached 83% and DNS→connection 77%. The sequence is lost when any of its two events is late, which corresponds to the expected recall of $0.9 dot 0.9 = 81%$. Beaconing suffers the most with a recall of only 13%, because every missing connection doubles one of the gaps and the coefficient of variation exceeds the threshold.
 
@@ -197,7 +199,13 @@ This completeness comes at the cost of time. Without late events, a detection is
 
 == Domain Classifier
 
-The classifier was evaluated on 4,322 domains from known DGA families and 11,790 domains from unknown ones. With known families, it achieved a precision of 97.9%, a recall of 74.7% and ROC AUC of 0.990. With unknown families, the precision was 98.8%, but the recall was only 47.3% and ROC AUC 0.904. It incorrectly marks 0.34% of benign domains.
+The results on the held-out test set, which also contains 20,000 benign domains, are shown in @dgatab. The classifier incorrectly marks 0.34% of benign domains.
+
+#tab((1fr, auto, auto, auto, auto, auto), [Results of the classifier on the held-out test set], align: (left, right, right, right, right, right),
+  [DGA families], [DGA domains], [Accuracy], [Precision], [Recall], [ROC AUC],
+  [Known], [4,322], [95.2%], [97.9%], [74.7%], [0.990],
+  [Unknown], [11,790], [80.3%], [98.8%], [47.3%], [0.904],
+) <dgatab>
 
 The threshold of 0.9 was chosen in favour of precision, because a high number of false alerts would make the system unusable for an analyst. This results in a lower recall. The model fails on families that combine real words, since these domains do not look random. On the other hand, it recognised 99.9% of domains of ZLoader, which was not used for training.
 

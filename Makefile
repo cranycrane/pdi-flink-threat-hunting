@@ -23,7 +23,7 @@ SHA256     := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || 
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help data pcap zeek up down sql alerts detect cep events reset replay batch compare experiment-disorder experiment-performance experiment-state report model
+.PHONY: help data pcap zeek up down sql alerts detect cep events reset replay batch compare experiment-disorder experiment-performance experiment-state normal report model
 
 # $(call zeek,složka logů,cesta k záchytu)
 define zeek
@@ -35,12 +35,8 @@ data/zeek/$(1)/conn.log: $(2)
 	  zeek -C -r /$(2) LogAscii::use_json=T
 endef
 
-# $(call zachyt,složka záchytu,složka logů,soubor,složka na serveru,SHA-256)
-define zachyt
-PCAPS += data/$(1)/$(3)
-LOGS  += data/zeek/$(2)/conn.log
-CAPTURES += $(2)
-
+# $(call stazeni,složka záchytu,složka logů,soubor,složka na serveru,SHA-256)
+define stazeni
 data/$(1)/$(3):
 	@mkdir -p $$(@D)
 	curl -fL --retry 3 -o $$@.part $(BASE_URL)/$(4)/$(3)
@@ -49,6 +45,15 @@ data/$(1)/$(3):
 	@mv $$@.part $$@
 
 $(call zeek,$(2),data/$(1)/$(3))
+endef
+
+# Totéž a záchyt se navíc sloučí do $(EVENTS)
+define zachyt
+PCAPS += data/$(1)/$(3)
+LOGS  += data/zeek/$(2)/conn.log
+CAPTURES += $(2)
+
+$(call stazeni,$(1),$(2),$(3),$(4),$(5))
 endef
 
 # ZLoader z malware-traffic-analysis.net, archiv na tom webu má heslo infected_RRRRMMDD
@@ -74,6 +79,13 @@ PCAPS    += $(ZLOADER)
 LOGS     += data/zeek/zloader-1/conn.log
 CAPTURES += zloader-1
 
+# Druhý běžný záchyt (P2P) se vyhodnocuje zvlášť, $(EVENTS) a hotová měření se tím nemění.
+NORMAL        := normal-7
+NORMAL_PCAP   := data/normal/7/2013-12-17_capture1.pcap
+NORMAL_LOG    := data/zeek/$(NORMAL)/conn.log
+NORMAL_EVENTS := data/replay/$(NORMAL)/events.jsonl
+$(eval $(call stazeni,normal/7,$(NORMAL),$(notdir $(NORMAL_PCAP)),CTU-Normal-7,9daf9c1746dae37a234bac32090e8bc925e837af78cfffc3b4cc7c46d901542b))
+
 help:
 	@echo "make data   stáhne záchyty a vygeneruje Zeek logy"
 	@echo "make pcap   jen stáhne záchyty do data/"
@@ -92,12 +104,13 @@ help:
 	@echo "make experiment-disorder  vliv pozdních událostí, asi 2,5 h (QUICK=1 jen zkouška)"
 	@echo "make experiment-performance  propustnost a latence vzorů, asi 1 h (QUICK=1 jen zkouška)"
 	@echo "make experiment-state  velikost stavu podle délky okna, asi 20 min"
+	@echo "make normal  porovná s dávkou i druhý běžný záchyt (stáhne asi 400 MB)"
 	@echo "make report  sestaví technickou zprávu do report/report.pdf"
 	@echo "make model  natrénuje klasifikátor DGA (hotový model je v Gitu)"
 
 data: zeek
-pcap: $(PCAPS)
-zeek: $(LOGS)
+pcap: $(PCAPS) $(NORMAL_PCAP)
+zeek: $(LOGS) $(NORMAL_LOG)
 
 up:
 	$(COMPOSE) up -d --build
@@ -137,6 +150,11 @@ experiment-performance: $(EVENTS) up
 	bash experiments/performance.sh $(if $(QUICK),quick)
 experiment-state: $(EVENTS) up
 	bash experiments/state.sh
+
+$(NORMAL_EVENTS): $(NORMAL_LOG)
+	$(REPLAYER) --no-deps --user "$$(id -u):$$(id -g)" replayer prepare $(NORMAL) --out /data/replay/$(NORMAL)
+normal: $(NORMAL_EVENTS) up
+	bash experiments/normal.sh $(NORMAL)
 
 # Zpráva v Typstu; použije nainstalovaný typst, jinak obraz v Dockeru. Šablonu si stáhne sama.
 TYPST := $(shell command -v typst || echo "docker run --rm --entrypoint typst -v \"$(CURDIR):/work\" -w /work ghcr.io/typst/typst:0.13.1")

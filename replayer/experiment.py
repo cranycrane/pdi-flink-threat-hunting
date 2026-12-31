@@ -1,6 +1,7 @@
 """Jeden běh experimentu se zpožděnými událostmi; spouští ho experiments/disorder.sh.
 
   clean    zruší běžící úlohy Flinku a vyprázdní topicy
+  finish   počká, až úlohy s koncem (BOUNDED=1) zpracují celé topicy
   measure  počká na úlohy, přehraje data, porovná nálezy a připíše řádky do CSV
 """
 import argparse
@@ -79,6 +80,20 @@ def check_running(args):
     return len(ready) == args.jobs
 
 
+def finish(args):
+    since = float(STARTED.read_text())
+    deadline = time.monotonic() + args.timeout
+    while True:
+        current = [j for j in jobs(args) if j["start-time"] / 1000 > since]
+        if bad := [j["name"] for j in current if j["state"] in ("FAILED", "FAILING", "RESTARTING", "CANCELED")]:
+            raise SystemExit(f"Úloha selhala: {', '.join(bad)}. Podrobnosti jsou na http://localhost:8081.")
+        if len(current) == args.jobs and all(j["state"] == "FINISHED" for j in current):
+            return
+        if time.monotonic() > deadline:
+            raise SystemExit(f"Úlohy neskončily do {args.timeout:g} s")
+        time.sleep(1)
+
+
 def measure(args):
     try:
         run(args)
@@ -143,6 +158,10 @@ def main():
     c.add_argument("--bootstrap", default="kafka:9092")
     c.add_argument("--partitions", type=int, default=4)
     c.set_defaults(run=clean)
+    c = commands.add_parser("finish")
+    c.add_argument("--jobs", type=int, required=True, help="kolik úloh má doběhnout")
+    c.add_argument("--timeout", type=float, default=600)
+    c.set_defaults(run=finish)
     c = commands.add_parser("measure")
     replay.add_send_arguments(c)
     c.add_argument("--jobs", type=int, required=True, help="kolik úloh Flinku má běžet")

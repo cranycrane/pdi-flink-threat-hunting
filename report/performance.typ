@@ -12,7 +12,7 @@
 
 == Performance
 
-This experiment measured how many events per second each pattern can process and how quickly a detection is reported. The patterns were running one at a time. The results are summarised in @perf and the latency is shown in @latency.
+This experiment measured how many events per second each pattern can process and how quickly a detection is reported. The patterns were running one at a time. The results are summarised in @perf, the maximum throughput is shown in @throughput and the latency in @latency.
 
 #figure(
   table(
@@ -32,9 +32,13 @@ This experiment measured how many events per second each pattern can process and
   caption: [Throughput and detection latency, mean and range of three runs, P stands for parallelism],
 ) <perf>
 
+#figure(image("../results/performance_throughput_en.png", width: 72%), placement: auto, caption: [Maximum throughput by parallelism, logarithmic scale]) <throughput>
+
 #figure(image("../results/performance_latency_en.png", width: 72%), placement: auto, caption: [Detection latency by input rate and parallelism, logarithmic scale]) <latency>
 
 At 5 thousand events per second, all patterns keep up with the input and report 95% of detections in about one second or less. At 45 thousand events per second and parallelism of 4, the latency of beaconing increased to 2.2--14.1~s and its throughput dropped to 22 thousand events per second in the worst run. This means that it did not keep up with the input. Therefore, beaconing is the *most expensive pattern* under a sustained load. It has to keep a state for every client and target pair, while most of these pairs never become a detection. Scanning is the cheapest one, as it groups the events only by the client and the port.
+
+In terms of throughput by input rate, all patterns processed the full 5 thousand events per second. At 45 thousand and parallelism of 4, beaconing processed 32 thousand on average, DNS→TLS in SQL 39 thousand and the others 45 thousand. DNS→TLS in SQL therefore did not fully keep up either.
 
 Higher parallelism significantly helped only DNS→connection. The other patterns gained less, because all components share the same four processors. Neither SQL nor FlinkCEP was faster in all conditions. FlinkCEP had a lower latency in DNS→TLS, while in DNS→connection with parallelism of 1, it fell behind in two of the three runs with a latency of up to 26~s.
 

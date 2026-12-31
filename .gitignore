@@ -30,6 +30,7 @@ derby.log
 
 # Nálezy stažené z Kafky, vznikají při každém make compare
 /results/flink.csv
+/results/flink_*.csv
 /results/.experiment_start
 /results/disorder_quick.csv
 /results/performance_quick_*.csv

@@ -7,7 +7,7 @@
 
 == State Size
 
-This experiment measured how the length of the window affects the size of the state and the duration of checkpoints. The input rate was 15 thousand events per second, which all patterns are able to handle, the parallelism was 2 and a full checkpoint was made every second. The results are shown in @statetab.
+This experiment measured how the length of the window affects the size of the state and the duration of checkpoints. The input rate was 15 thousand events per second, which all patterns are able to handle, the parallelism was 2 and a full checkpoint was made every second. The size was read from the checkpoints. Since each of them contains the whole state, the state size in @statetab is also the checkpoint size.
 
 #figure(
   table(

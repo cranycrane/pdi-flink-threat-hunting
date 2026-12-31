@@ -1,0 +1,8 @@
+pattern,engine,expected,found,duplicates,precision,recall,incidents_expected,incidents_found,incident_precision,incident_recall
+beaconing,sql,65,65,0,1.0,1.0,15,15,1.0,1.0
+dns_conn,cep,0,0,0,,,0,0,,
+dns_conn,sql,0,0,0,,,0,0,,
+dns_tls,cep,0,0,0,,,0,0,,
+dns_tls,sql,0,0,0,,,0,0,,
+scan_horizontal,sql,0,0,0,,,0,0,,
+scan_vertical,sql,0,0,0,,,0,0,,

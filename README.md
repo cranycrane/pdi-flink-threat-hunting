@@ -7,7 +7,7 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 - [x] Nasazení: Kafka, JobManager, dva TaskManagery
 - [x] První verze vzorů ve Flink SQL
 - [x] Stažení dat a generování Zeek logů (`make data`)
-- [ ] Druhý běžný záchyt
+- [x] Druhý běžný záchyt
 - [x] Replayer do Kafky
 - [x] DGA klasifikátor (`make model`)
 - [x] Skórování DNS dotazů ve Flinku
@@ -76,6 +76,16 @@ make compare                  # results/correctness.csv
 - **Incidenty:** překrývající se nálezy téhož klienta, cíle a portu se spojí a stačí, když se překrývají s incidentem z dávky.
 
 Před porovnáním spusť každý vzor jen jednou, jinak se nálezy zdvojí (sloupec `dupl.`). Precision a recall měří shodu s dávkou, ne to, jestli je nález opravdu malware. To ověřují syntetické případy, které skript vyhodnotí zvlášť.
+
+### Druhý běžný záchyt
+
+```sh
+make normal   # results/correctness_normal-7.csv
+```
+
+Stáhne CTU-Normal-7 (P2P provoz z Linuxu), vytvoří z něj samostatný `data/replay/normal-7/events.jsonl` a porovná všechny vzory s dávkou. Hlavní `events.jsonl` se nemění, ostatní experimenty proto platí dál. Příkaz vyprázdní topicy v Kafce a zruší běžící úlohy Flinku.
+
+Flink i dávka našly shodně 65 oken beaconingu, tedy 15 dvojic počítačů, a u ostatních vzorů nic. Jsou to plané poplachy: P2P klient se svým protějškům ozývá zhruba jednou za minutu.
 
 ## Experiment: zpožděné události
 
@@ -185,7 +195,7 @@ Omezení: domény složené ze skutečných slov (například rodina suppobox) m
 
 ## Data
 
-Záchyty se do Gitu neukládají. Stáhne je a Zeekem zpracuje jeden příkaz (asi 650 MB, potřebuje `make`, `curl`, `unzip` a Docker):
+Záchyty se do Gitu neukládají. Stáhne je a Zeekem zpracuje jeden příkaz (asi 1 GB, potřebuje `make`, `curl`, `unzip` a Docker):
 
 ```sh
 make data
@@ -201,6 +211,7 @@ Záchyty skončí v `data/`, logy v `data/zeek/`. Hotové soubory se znovu nesta
 | `12` | [CTU-13, scénář 12](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Malware-Capture-Botnet-53/) | Pravidelná spojení | 2026-12-29 |
 | `zloader-1` | [malware-traffic-analysis.net, 2020-06-09](https://www.malware-traffic-analysis.net/2020/06/09/index.html) | ZLoader: spojení na DGA doménu, HTTP | 2026-12-29 |
 | `normal-20` | [CTU-Normal-20](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Normal-20/) | Běžný provoz z Windows, hodně HTTPS | 2026-12-29 |
+| `normal-7` | [CTU-Normal-7](https://mcfp.felk.cvut.cz/publicDatasets/CTU-Normal-7/) | Běžný P2P provoz z Linuxu, vyhodnocuje se zvlášť | 2026-12-31 |
 
 Časy v `normal-20` začínají u nuly (rok 1970), proto se při slučování záchytů posouvají o konstantu.
 

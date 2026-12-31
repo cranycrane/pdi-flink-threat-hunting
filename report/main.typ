@@ -154,7 +154,7 @@ Pattern.<Row>begin("dns", AfterMatchSkipStrategy.skipPastLastEvent())
 
 = Design of the Experiments <design-sec>
 
-This section describes how the experiments were designed and what system they were running on. Except for correctness, every measurement was repeated three times, and the mean with the standard deviation is reported. The summary of the experiments is in @exp.
+This section describes how the experiments were designed and what system they were running on. Except for correctness, every measurement was repeated three times, and the mean with the standard deviation is reported. For performance, the range between the lowest and the highest value is reported instead, because the individual runs differed significantly. The summary of the experiments is in @exp.
 
 #tab((auto, 1fr, 1fr, auto), [Summary of the experiments],
   [Experiment], [Variables], [Metrics], [`make` command],

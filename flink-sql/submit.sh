@@ -32,6 +32,10 @@ if [ "$engine" = cep ]; then
   exit
 fi
 
+# SQL dovolí v intervalu jen dvě číslice, celé hodiny se proto zapisují jako HOUR.
+unit=MINUTE
+if [ -n "$WINDOW" ] && [ $((WINDOW % 60)) -eq 0 ]; then WINDOW=$((WINDOW / 60)) unit=HOUR; fi
+
 {
   echo "SET 'pipeline.name' = 'sql $*';"
   if [ -n "$PARALLELISM" ]; then echo "SET 'parallelism.default' = '$PARALLELISM';"; fi
@@ -46,7 +50,7 @@ fi
   for name in "$@"; do
     echo "INSERT INTO alerts"
     # Délka okna je poslední INTERVAL v HOP(...) nebo ve WITHIN.
-    sed -E "${WINDOW:+/HOP\(|WITHIN/ s/INTERVAL '[0-9]+' (MINUTE|HOUR)(\)+| *$)/INTERVAL '$WINDOW' MINUTE\2/}" "$name.sql"
+    sed -E "${WINDOW:+/HOP\(|WITHIN/ s/INTERVAL '[0-9]+' (MINUTE|HOUR)(\)+| *$)/INTERVAL '$WINDOW' $unit\2/}" "$name.sql"
   done
   echo "END;"
 } > /tmp/submit.sql

@@ -1,4 +1,4 @@
-datum: 2026-12-31 09:33
+datum: 2026-12-31 10:58
 systém: Darwin 25.4.0 arm64
 docker: 29.2.1, 4 CPU, 8307822592 B paměti
 propustnost: prvních 2 h záznamu, 30 kopií předem v Kafce

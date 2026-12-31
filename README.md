@@ -15,8 +15,9 @@ Projekt do předmětu PDI podle [zadání](https://github.com/rysavy-ondrej/pdi-
 - [x] Porovnání nálezů Flinku s dávkou
 - [x] Referenční dávka ve Sparku
 - [x] Experiment se zpožděnými událostmi
-- [ ] Experiment s výkonem (připravený, zbývá změřit)
-- [ ] Experiment s velikostí stavu
+- [x] Experiment s výkonem
+- [x] Experiment s velikostí stavu
+- [x] Technická zpráva (`report/report.pdf`, anglicky)
 
 ## Spuštění
 

@@ -37,13 +37,13 @@ ENGLISH = {
         "Events in order, from window end or connection, mean ± SD",
     "tisíc událostí za sekundu": "thousand events per second", "Paralelita": "Parallelism",
     "Kolik událostí za sekundu vzor nejvýš zvládne": "Maximum throughput of each pattern",
-    "Data připravená předem v Kafce, každý vzor běží sám, průměr ± směrodatná odchylka":
-        "Data preloaded in Kafka, each pattern runs alone, mean ± standard deviation",
+    "Data připravená předem v Kafce, každý vzor běží sám, průměr a rozsah tří měření":
+        "Data preloaded in Kafka, each pattern runs alone, mean and range of three runs",
     "Latence, 95. percentil (ms)": "Latency, 95th percentile (ms)",
     "Vstupní rychlost (tisíc událostí za sekundu)": "Input rate (thousand events per second)",
     "Za jak dlouho po příchodu dat vznikne nález": "Detection latency by input rate and parallelism",
-    "Do této doby od příchodu potřebných dat přijde 95 % nálezů, průměr ± sm. odch.":
-        "95% of detections arrive within this time after the necessary data, mean ± SD",
+    "Do této doby od příchodu potřebných dat přijde 95 % nálezů, průměr a rozsah tří měření":
+        "95% of detections arrive within this time after the necessary data, mean and range of three runs",
     "Největší stav (MB)": "Maximum state (MB)", "Trvání checkpointu (ms)": "Checkpoint duration (ms)",
     "Délka okna (min)": "Window length (min)",
     "Kolik si vzor musí pamatovat podle délky okna": "State size and checkpoint duration by window length",
